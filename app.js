@@ -97,6 +97,88 @@ function speak(text, { gender = 'f', pitch = 1.05, rate = .95 } = {}) {
     speechSynthesis.speak(u);
   } catch (e) { /* ignore */ }
 }
+/* ---------------- パパ・ママの録音ボイス ----------------
+   録音はこの端末の IndexedDB にだけ保存（ネットには送らない） */
+const SPEAKERS = { mama: 'ママ', papa: 'パパ' };
+const PHRASES = [
+  { id: 'greet', text: s => `もしもし、${SPEAKERS[s]}だよ`, use: 'でんわ：でたとき' },
+  { id: 'genki', text: () => 'げんき？', use: 'でんわ' },
+  { id: 'nani', text: () => 'なにしてるの？', use: 'でんわ' },
+  { id: 'suki', text: () => 'だいすきだよ', use: 'でんわ' },
+  { id: 'iiko', text: () => 'いいこだね', use: 'でんわ' },
+  { id: 'asobo', text: () => 'いっしょに あそぼうね', use: 'でんわ' },
+  { id: 'name', text: () => '（あかちゃんの なまえ）ちゃーん！', use: 'でんわ' },
+  { id: 'free1', text: () => 'すきな ことば ①', use: 'でんわ（自由に）' },
+  { id: 'free2', text: () => 'すきな ことば ②', use: 'でんわ（自由に）' },
+  { id: 'free3', text: () => 'すきな ことば ③', use: 'でんわ（自由に）' },
+  { id: 'bye', text: () => 'ばいばーい', use: 'でんわ：きるとき' },
+  { id: 'inai', text: () => 'いないいない…', use: 'いないいないばあ' },
+  { id: 'baa', text: () => 'ばあ！', use: 'いないいないばあ' },
+];
+const TALK_IDS = ['genki', 'nani', 'suki', 'iiko', 'asobo', 'name', 'free1', 'free2', 'free3'];
+const clips = new Map();          // "mama:greet" -> { buf, start, end, gain }
+let clipSrc = null;
+const VDB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('no idb'));
+      const r = indexedDB.open('bebisuma', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('voices');
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const t = db.transaction('voices', mode); const st = t.objectStore('voices'); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); });
+  },
+  put(k, v) { return this.tx('readwrite', st => st.put(v, k)); },
+  del(k) { return this.tx('readwrite', st => st.delete(k)); },
+  async all() {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const out = []; const t = db.transaction('voices', 'readonly'); const c = t.objectStore('voices').openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { out.push([cur.key, cur.value]); cur.continue(); } else res(out); };
+      c.onerror = () => rej(c.error);
+    });
+  },
+};
+function decodeClip(key, arrayBuf) {
+  const c = ac(); if (!c) return Promise.resolve();
+  return new Promise((res, rej) => c.decodeAudioData(arrayBuf, res, rej)).then(buf => {
+    // 前後の無音を切り、音量をそろえる
+    const d = buf.getChannelData(0); let peak = 0;
+    for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; }
+    const th = Math.max(.01, peak * .08); let a = 0, b = d.length - 1;
+    while (a < d.length && Math.abs(d[a]) < th) a++;
+    while (b > a && Math.abs(d[b]) < th) b--;
+    const sr = buf.sampleRate;
+    const start = Math.max(0, a / sr - .08), end = Math.min(buf.duration, b / sr + .15);
+    clips.set(key, { buf, start, end: end > start ? end : buf.duration, gain: peak > 0 ? Math.min(5, .9 / peak) : 1 });
+  }).catch(e => console.warn('decode failed', key, e));
+}
+async function loadClips() {
+  try { const rows = await VDB.all(); await Promise.all(rows.map(([k, v]) => decodeClip(k, v.data.slice(0)))); } catch (e) { /* 録音なし */ }
+}
+const hasClip = (spk, id) => clips.has(`${spk}:${id}`);
+function stopClip() { if (clipSrc) { try { clipSrc.stop(); } catch (e) { } clipSrc = null; } }
+// 再生できたら長さ（秒）を返す。なければ 0
+function playClip(spk, id, force) {
+  const r = clips.get(`${spk}:${id}`); if (!r) return 0;
+  if (!force && (!settings.sound || !settings.voice)) return 0;
+  const c = ac(); if (!c) return 0;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopClip();
+  const src = c.createBufferSource(), g = c.createGain();
+  src.buffer = r.buf; g.gain.value = r.gain; src.connect(g); g.connect(S.master);
+  src.start(0, r.start, r.end - r.start); clipSrc = src;
+  return r.end - r.start;
+}
+const recordedTalk = spk => TALK_IDS.filter(id => hasClip(spk, id));
+const speakersWith = ids => Object.keys(SPEAKERS).filter(spk => ids.some(id => hasClip(spk, id)));
+
 const buzz = p => { if (settings.vibe && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { } };
 
 /* ---------------- 「閉じこめ」機能（全画面・スリープ防止・戻るブロック） ---------------- */
@@ -568,18 +650,21 @@ function peekApp(el) {
   w.innerHTML = `<div class="peek-stage"><div class="peek-face">👶</div><div class="hand l">✋</div><div class="hand r">✋</div></div><div class="peek-text">いないいない…</div>`;
   el.appendChild(w);
   const face = $('.peek-face', w), text = $('.peek-text', w);
-  let open = false, timer;
-  const cover = () => { open = false; w.classList.remove('open'); text.textContent = 'いないいない…'; speak('いないいない', { pitch: 1.1, rate: .85 }); tone(392, .3, 'triangle', .15); tone(330, .4, 'triangle', .15, .25); };
+  let open = false, timer, spk = null;
+  // 録音があればパパ・ママの声。毎回どちらかをランダムに
+  const sayInai = () => { const sp = speakersWith(['inai', 'baa']); spk = sp.length ? pick(sp) : null; if (!(spk && playClip(spk, 'inai'))) speak('いないいない', { pitch: 1.1, rate: .85 }); };
+  const sayBaa = () => { if (!(spk && playClip(spk, 'baa'))) speak('ばあ！', { pitch: 1.15, rate: 1 }); };
+  const cover = () => { open = false; w.classList.remove('open'); text.textContent = 'いないいない…'; sayInai(); tone(392, .3, 'triangle', .15); tone(330, .4, 'triangle', .15, .25); };
   const reveal = () => {
     clearTimeout(timer);
-    if (!open) { face.textContent = pick(FACES); open = true; w.classList.add('open'); text.textContent = 'ばあ！'; speak('ばあ！', { pitch: 1.15, rate: 1 }); sfx.giggle(); buzz([20, 40, 20]); }
+    if (!open) { face.textContent = pick(FACES); open = true; w.classList.add('open'); text.textContent = 'ばあ！'; sayBaa(); sfx.giggle(); buzz([20, 40, 20]); }
     else { sfx.boing(); }
     bounceEl(face);
     timer = setTimeout(cover, 2200);
   };
   w.addEventListener('pointerdown', reveal);
-  setTimeout(() => speak('いないいない', { pitch: 1.1, rate: .85 }), 350);
-  return () => clearTimeout(timer);
+  setTimeout(sayInai, 350);
+  return () => { clearTimeout(timer); stopClip(); };
 }
 
 // いろ
@@ -655,17 +740,20 @@ function phoneApp(el) {
   // [絵文字, 名前, 性別, 声の高さ, 話す速さ]
   const CALLERS = [
     ['🐻', 'くまさん', 'm', .95, .95], ['🐰', 'うさぎさん', 'f', 1.15, 1], ['👵', 'ばあば', 'f', 1, .85], ['👴', 'じいじ', 'm', .95, .85],
-    ['👩', 'ママ', 'f', 1.05, .95], ['👨', 'パパ', 'm', 1, .95], ['🐼', 'パンダさん', 'f', 1.1, .95], ['🐶', 'わんちゃん', 'm', 1.05, 1],
+    ['👩', 'ママ', 'f', 1.05, .95, 'mama'], ['👨', 'パパ', 'm', 1, .95, 'papa'], ['🐼', 'パンダさん', 'f', 1.1, .95], ['🐶', 'わんちゃん', 'm', 1.05, 1],
   ];
   const TALK = ['もしもし', 'げんきかな？', 'なにしてるの？', 'いっしょに あそぼうね', 'だいすきだよ', 'おーい！', 'いいこだね', 'あはは、たのしいね', 'ごはん たべた？', 'ばいばーい'];
   const say = t => speak(t, { gender: caller[2], pitch: caller[3], rate: caller[4] });
   const w = h('div', 'call'); el.appendChild(w);
   let timers = [], ring = null, talkIv = null, sec = 0, secIv = null, caller;
   const T = (f, ms) => timers.push(setTimeout(f, ms));
-  const stopAll = () => { timers.forEach(clearTimeout); timers = []; clearInterval(ring); clearInterval(talkIv); clearInterval(secIv); ring = talkIv = secIv = null; if (navigator.vibrate) try { navigator.vibrate(0); } catch (e) { } };
+  const stopAll = () => { timers.forEach(clearTimeout); timers = []; clearInterval(ring); clearInterval(talkIv); clearInterval(secIv); ring = talkIv = secIv = null; stopClip(); if (navigator.vibrate) try { navigator.vibrate(0); } catch (e) { } };
   const btn = (cls, ic, label) => `<div class="cbtn" data-b="${label}"><div class="c ${cls}"><span>${ic}</span></div>${label}</div>`;
   const ringing = () => {
-    stopAll(); caller = pick(CALLERS);
+    stopAll();
+    // 録音があるパパ・ママは、2回に1回くらいかけてくる
+    const rec = CALLERS.filter(c => c[5] && speakersWith(['greet', 'bye', ...TALK_IDS]).includes(c[5]));
+    caller = rec.length && Math.random() < .55 ? pick(rec) : pick(CALLERS);
     w.innerHTML = `<div class="avatar">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub">携帯電話</div>
       <div class="call-btns">${btn('red', '📞', '拒否')}${btn('green pulse', '📞', '応答')}</div>`;
     const ringOnce = () => { [0, .15, .3, .45].forEach((t, i) => tone(i % 2 ? 1318 : 1046, .14, 'sine', .14, t)); buzz([400, 200, 400]); };
@@ -677,8 +765,17 @@ function phoneApp(el) {
       <div class="grid6">${btn('gray', '🔇', '消音')}${btn('gray', '⌨️', 'キーパッド')}${btn('gray', '🔊', 'スピーカー')}${btn('gray', '➕', '追加')}${btn('gray', '📹', 'ビデオ')}${btn('gray', '👤', '連絡先')}</div>
       <div class="call-btns" style="margin-top:0;justify-content:center">${btn('red', '📞', '終了')}</div>`;
     secIv = setInterval(() => { sec++; const t = w.querySelector('#ctime'); if (t) t.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }, 1000);
-    T(() => say('もしもし！' + caller[1] + 'だよ'), 400);
-    talkIv = setInterval(() => say(pick(TALK)), 3800);
+    const spk = caller[5];
+    const talkClips = spk ? recordedTalk(spk) : [];
+    let lastId = null;
+    // 録音があれば録音を、なければ読み上げを順番に
+    const next = () => {
+      let dur = 0;
+      if (talkClips.length) { let id = pick(talkClips); if (talkClips.length > 1) while (id === lastId) id = pick(talkClips); lastId = id; dur = playClip(spk, id); }
+      if (!dur) { say(pick(TALK)); dur = 2.2; }
+      T(next, dur * 1000 + rand(1500, 2800));
+    };
+    T(() => { const d = spk ? playClip(spk, 'greet') : 0; if (!d) say('もしもし！' + caller[1] + 'だよ'); T(next, (d || 2.2) * 1000 + 1500); }, 400);
   };
   const keypad = () => {
     const grid = w.querySelector('.grid6'); if (!grid) return;
@@ -689,7 +786,7 @@ function phoneApp(el) {
     stopAll();
     const sub = w.querySelector('.call-sub'); if (sub) sub.textContent = '通話終了';
     const av = w.querySelector('.avatar'); if (av) av.classList.remove('talk');
-    tone(480, .25, 'sine', .15); tone(480, .25, 'sine', .15, .35); say('ばいばーい');
+    tone(480, .25, 'sine', .15); tone(480, .25, 'sine', .15, .35); if (!(caller[5] && playClip(caller[5], 'bye'))) say('ばいばーい');
     T(ringing, 3000);
   };
   w.addEventListener('pointerdown', e => {
@@ -777,6 +874,65 @@ function fillVoiceSelects() {
     settings.voice = was;
   });
 });
+// 録音画面
+const recOv = $('#rec'), recList = $('#recList');
+let recSpk = 'mama', micStream = null, mr = null, recKey = null, recTimer = null;
+const MAX_REC = 8000;
+function renderRec() {
+  recOv.querySelectorAll('[data-spk]').forEach(b => b.classList.toggle('on', b.dataset.spk === recSpk));
+  const n = PHRASES.filter(p => hasClip(recSpk, p.id)).length;
+  $('#recCount').textContent = `${SPEAKERS[recSpk]}：${n} / ${PHRASES.length} 録音ずみ`;
+  recList.innerHTML = '';
+  PHRASES.forEach(p => {
+    const key = `${recSpk}:${p.id}`, has = clips.has(key), now = recKey === key;
+    const row = h('div', 'rrow' + (has ? ' done' : '') + (now ? ' recording' : ''));
+    const t = h('div', 'rtxt'); t.textContent = p.text(recSpk); const sm = h('small'); sm.textContent = (has ? '✅ ' : '') + p.use; t.appendChild(sm);
+    const bRec = h('button', 'rb rec', now ? '■' : '●'); bRec.onclick = () => now ? stopRec() : startRec(key);
+    const bPlay = h('button', 'rb', '▶'); bPlay.disabled = !has; bPlay.onclick = () => { const [sp, id] = key.split(':'); playClip(sp, id, true); };
+    const bDel = h('button', 'rb', '🗑'); bDel.disabled = !has; bDel.onclick = async () => { if (!confirmDel(bDel)) return; clips.delete(key); try { await VDB.del(key); } catch (e) { } renderRec(); };
+    row.append(t, bRec, bPlay, bDel); recList.appendChild(row);
+  });
+}
+// 削除は2回タップで確定（誤操作防止）
+function confirmDel(b) { if (b.dataset.armed) return true; b.dataset.armed = '1'; b.textContent = '消す?'; setTimeout(() => { delete b.dataset.armed; b.textContent = '🗑'; }, 2500); return false; }
+function recMsg(t) { const m = $('#recMsg'); m.textContent = t || ''; m.style.color = /^✅/.test(t || '') ? '#1a8f3a' : '#d00'; }
+async function startRec(key) {
+  if (mr) stopRec();
+  if (!navigator.mediaDevices || !window.MediaRecorder) { recMsg('この端末・ブラウザでは録音できません。iPhoneのホーム画面に追加したアプリから開いてください。'); return; }
+  try {
+    if (!micStream) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { recMsg('マイクが使えません。iPhoneの「設定 → プライバシー → マイク」や、表示された確認で「許可」を選んでください。'); return; }
+  const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/aac'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
+  const chunks = [];
+  let rec;
+  try { rec = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined); } catch (e) { rec = new MediaRecorder(micStream); }
+  mr = rec;
+  stopClip(); if ('speechSynthesis' in window) speechSynthesis.cancel();
+  recKey = key; recMsg('🔴 録音中… 話しおわったら ■ をタップ（最大8秒）');
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    const k = key;   // この録音のキー（途中で別の録音が始まっても混ざらない）
+    if (mr === rec) { mr = null; recKey = null; clearTimeout(recTimer); }
+    const blob = new Blob(chunks, { type: (chunks[0] && chunks[0].type) || mime || 'audio/mp4' });
+    if (!blob.size) { recMsg('うまく録音できませんでした。もう一度どうぞ。'); renderRec(); return; }
+    try {
+      const data = await blob.arrayBuffer();
+      await decodeClip(k, data.slice(0));
+      if (!clips.has(k)) throw new Error('decode');
+      await VDB.put(k, { type: blob.type, data, at: Date.now() });
+      recMsg('✅ 保存しました（▶で確認できます）');
+      const [sp, id] = k.split(':'); playClip(sp, id, true);
+    } catch (e) { clips.delete(k); recMsg('保存できませんでした。もう一度どうぞ。'); }
+    renderRec();
+  };
+  rec.start(); recTimer = setTimeout(stopRec, MAX_REC); renderRec();
+}
+function stopRec() { clearTimeout(recTimer); if (mr && mr.state !== 'inactive') mr.stop(); }
+function closeMic() { stopRec(); if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
+recOv.querySelectorAll('[data-spk]').forEach(b => b.addEventListener('click', () => { stopRec(); recSpk = b.dataset.spk; recMsg(''); renderRec(); }));
+$('#menuRec').addEventListener('click', () => { ac(); menu.classList.remove('show'); recOv.classList.add('show'); recMsg(''); renderRec(); });
+$('#recClose').addEventListener('click', () => { closeMic(); recOv.classList.remove('show'); openMenu(); });
+
 const deadRange = $('#deadRange');
 deadRange.addEventListener('input', () => { settings.deadMm = +deadRange.value; applyDead(); saveSettings(); });
 $('#menuBack').addEventListener('click', () => { menu.classList.remove('show'); goFullscreen(); });
@@ -790,5 +946,6 @@ $('#byeAgain').addEventListener('click', () => { exiting = false; bye.classList.
 
 /* ---------------- 起動 ---------------- */
 homePager = buildHome();
+loadClips();
 armBackTrap(); activity();
 if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });

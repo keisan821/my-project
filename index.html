@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="べびすま">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+<title>べびすま</title>
+</head>
+<body>
+<div id="phone">
+  <div id="wall"></div>
+
+  <!-- ロック画面 -->
+  <div id="lock" class="screen">
+    <div class="lock-top">
+      <div class="lock-pad">🔒</div>
+      <div id="lockDate"></div>
+      <div id="lockTime"></div>
+    </div>
+    <div class="notif" data-bounce>
+      <div class="n-ic">🐻</div>
+      <div class="n-body"><b>くまさん</b><span>いっしょに あそぼう！</span></div>
+      <small>いま</small>
+    </div>
+    <div class="lock-bottom">
+      <div class="round" data-bounce>🔦</div>
+      <div class="swipe-hint"><span>︿</span>うえに スワイプ</div>
+      <div class="round" data-bounce>📷</div>
+    </div>
+  </div>
+
+  <!-- ホーム画面 -->
+  <div id="home" class="screen">
+    <div id="pagesVp"><div id="pagesTrack"></div></div>
+    <div id="dots"></div>
+    <div id="dock"></div>
+  </div>
+
+  <!-- アプリ表示領域 -->
+  <div id="app" class="screen"></div>
+
+  <div id="status">
+    <span id="sbTime">9:41</span>
+    <span class="sb-right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="batt"></span></span>
+  </div>
+  <div id="homebar"></div>
+
+  <!-- 保護者用：右上を3秒長押し -->
+  <div id="pz"><div id="pzRing"></div></div>
+
+  <!-- 保護者ゲート（計算問題） -->
+  <div id="gate" class="overlay">
+    <div class="card">
+      <div class="card-title">保護者の方へ</div>
+      <div class="card-sub">こたえを入力してください</div>
+      <div id="gateQ"></div>
+      <div id="gateA"></div>
+      <div id="gatePad"></div>
+      <button class="btn ghost" id="gateCancel">あそびにもどる</button>
+    </div>
+  </div>
+
+  <!-- 保護者メニュー -->
+  <div id="menu" class="overlay">
+    <div class="card scroll">
+      <div class="card-title">保護者メニュー</div>
+      <label class="row"><span>🔊 おと</span><input type="checkbox" data-set="sound"></label>
+      <label class="row"><span>🗣️ こえ（読み上げ）</span><input type="checkbox" data-set="voice"></label>
+      <label class="row"><span>📳 バイブ（Androidのみ）</span><input type="checkbox" data-set="vibe"></label>
+      <label class="row"><span>⛶ 自動で全画面にする</span><input type="checkbox" data-set="fullscreen"></label>
+      <details>
+        <summary>🔒 ホームに戻れないようにする方法</summary>
+        <div class="help">
+          <p>Webアプリだけではホームボタンやアプリ切替を完全には止められません。スマホの標準機能と組み合わせると「完全ロック」にできます。</p>
+          <h4>iPhone：アクセスガイド</h4>
+          <ol>
+            <li>設定 → アクセシビリティ → アクセスガイド をオン</li>
+            <li>「パスコード設定」でパスコードを決める</li>
+            <li>このアプリを開いて、サイドボタン（ホームボタン）を<b>3回押す</b> → 「開始」</li>
+            <li>終わるときはもう一度3回押してパスコード入力</li>
+          </ol>
+          <h4>Android：アプリ固定（画面固定）</h4>
+          <ol>
+            <li>設定 → セキュリティ → 「アプリ固定」をオン（「固定解除前にPINを要求」もオン）</li>
+            <li>このアプリを開き、最近のアプリ画面でアイコンをタップ →「固定」</li>
+            <li>解除は「戻る＋最近のアプリ」長押し（ジェスチャー操作なら上スワイプして長押し）→ PIN</li>
+          </ol>
+          <h4>ホーム画面に追加がおすすめ</h4>
+          <p>ブラウザの「共有 → ホーム画面に追加」（Androidは「︙ → ホーム画面に追加」）で、アドレスバーのない全画面アプリとして起動できます。</p>
+        </div>
+      </details>
+      <button class="btn" id="menuFs">⛶ 全画面にする</button>
+      <button class="btn primary" id="menuBack">▶ あそびにもどる</button>
+      <button class="btn danger" id="menuExit">🚪 おわる</button>
+    </div>
+  </div>
+
+  <!-- 終了画面 -->
+  <div id="bye" class="overlay">
+    <div class="card">
+      <div class="card-title">おつかれさまでした 👋</div>
+      <p class="card-sub">全画面と戻るボタンのブロックを解除しました。このままブラウザやタブを閉じてOKです。</p>
+      <button class="btn primary" id="byeAgain">もういちど あそぶ</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

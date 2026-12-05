@@ -1,0 +1,739 @@
+'use strict';
+/* べびすま — 赤ちゃん向け「本物っぽい」スマホあそびアプリ */
+
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+/* ---------------- 設定 ---------------- */
+const settings = Object.assign(
+  { sound: true, voice: true, vibe: true, fullscreen: true },
+  JSON.parse(localStorage.getItem('bs-settings') || '{}')
+);
+const saveSettings = () => localStorage.setItem('bs-settings', JSON.stringify(settings));
+
+/* ---------------- サウンド ---------------- */
+const S = { ctx: null, master: null, noise: null };
+function ac() {
+  if (!S.ctx) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    S.ctx = new C();
+    S.master = S.ctx.createGain(); S.master.gain.value = 0.7; S.master.connect(S.ctx.destination);
+    const len = S.ctx.sampleRate; const buf = S.ctx.createBuffer(1, len, S.ctx.sampleRate);
+    const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    S.noise = buf;
+  }
+  if (S.ctx.state === 'suspended') S.ctx.resume();
+  return S.ctx;
+}
+function tone(f, d = .25, type = 'sine', v = .25, when = 0, slideTo) {
+  if (!settings.sound) return;
+  const c = ac(); if (!c) return;
+  const t = c.currentTime + when;
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + d);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(v, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g); g.connect(S.master); o.start(t); o.stop(t + d + 0.05);
+}
+function noise(d = .5, v = .4, freq = 800, when = 0) {
+  if (!settings.sound) return;
+  const c = ac(); if (!c) return;
+  const t = c.currentTime + when;
+  const src = c.createBufferSource(); src.buffer = S.noise;
+  const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(80, t + d);
+  const g = c.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  src.connect(f); f.connect(g); g.connect(S.master); src.start(t); src.stop(t + d + .05);
+}
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+const sfx = {
+  tap: () => tone(1200, .05, 'sine', .12),
+  open: () => { tone(660, .12, 'sine', .15); tone(990, .15, 'sine', .12, .06); },
+  close: () => { tone(880, .1, 'sine', .12); tone(587, .14, 'sine', .12, .05); },
+  unlock: () => [0, 4, 7, 12].forEach((n, i) => tone(midi(72 + n), .35, 'sine', .15, i * .06)),
+  pop: () => tone(rand(500, 900), .12, 'sine', .35, 0, rand(1400, 2000)),
+  blip: () => tone(rand(300, 500), .15, 'triangle', .18, 0, rand(700, 900)),
+  boing: () => tone(200, .4, 'triangle', .3, 0, 700),
+  swish: () => noise(.25, .15, 3000),
+  boom: () => { noise(1.1, .5, 1200); tone(90, .5, 'sine', .4, 0, 40); },
+  whistle: () => tone(500, .9, 'sine', .06, 0, 1400),
+  giggle: () => [0, 3, 7, 12, 7, 12].forEach((n, i) => tone(midi(76 + n), .12, 'triangle', .15, i * .07)),
+  chime: () => [0, 4, 7, 12, 16].forEach((n, i) => tone(midi(72 + n), .5, 'sine', .15, i * .1)),
+};
+const DTMF = { 1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477], 7: [852, 1209], 8: [852, 1336], 9: [852, 1477], '*': [941, 1209], 0: [941, 1336], '#': [941, 1477] };
+function dtmf(k) { const p = DTMF[k]; if (!p) return; tone(p[0], .18, 'sine', .15); tone(p[1], .18, 'sine', .15); }
+
+let jaVoice = null;
+function loadVoice() {
+  if (!('speechSynthesis' in window)) return;
+  const vs = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
+  jaVoice = vs.find(v => /kyoko|o-ren|nanami|google/i.test(v.name)) || vs[0] || null;
+}
+if ('speechSynthesis' in window) { loadVoice(); speechSynthesis.onvoiceschanged = loadVoice; }
+function speak(text, { pitch = 1.4, rate = .95 } = {}) {
+  if (!settings.voice || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ja-JP'; u.pitch = pitch; u.rate = rate; if (jaVoice) u.voice = jaVoice;
+    speechSynthesis.speak(u);
+  } catch (e) { /* ignore */ }
+}
+const buzz = p => { if (settings.vibe && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { } };
+
+/* ---------------- 「閉じこめ」機能（全画面・スリープ防止・戻るブロック） ---------------- */
+let exiting = false;
+const isStandalone = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+function goFullscreen(force) {
+  if (exiting || (!settings.fullscreen && !force)) return;
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  if (isStandalone() && !force) return;
+  const d = document.documentElement;
+  const req = d.requestFullscreen || d.webkitRequestFullscreen;
+  if (!req) return;
+  try {
+    const p = req.call(d, { navigationUI: 'hide' });
+    if (p && p.then) p.then(() => { try { screen.orientation.lock('portrait').catch(() => { }); } catch (e) { } }).catch(() => { });
+  } catch (e) { }
+}
+function leaveFullscreen() {
+  try { if (document.fullscreenElement) document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen(); } catch (e) { }
+}
+let wakeLock = null;
+async function keepAwake() {
+  if (exiting || wakeLock || !('wakeLock' in navigator)) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch (e) { }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+const armBackTrap = () => { try { history.pushState({ bs: Date.now() }, '', location.href); } catch (e) { } };
+window.addEventListener('popstate', () => {
+  if (exiting) return;
+  armBackTrap();
+  if (state === 'app') closeApp();
+});
+window.addEventListener('beforeunload', e => { if (!exiting) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll')) e.preventDefault(); }, { passive: false });
+document.addEventListener('keydown', e => { if (!e.target.closest('.overlay')) e.preventDefault(); });
+
+/* ---------------- 時計 ---------------- */
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+function tick() {
+  const d = new Date();
+  const t = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  $('#sbTime').textContent = t; $('#lockTime').textContent = t;
+  $('#lockDate').textContent = `${d.getMonth() + 1}月${d.getDate()}日 ${WD[d.getDay()]}曜日`;
+}
+tick(); setInterval(tick, 5000);
+
+/* ---------------- データ ---------------- */
+const ANIMALS = [
+  ['🐶', 'いぬ', 'わんわん', '#f4a261'], ['🐱', 'ねこ', 'にゃーん', '#e9c46a'], ['🐮', 'うし', 'もーもー', '#8ecae6'],
+  ['🐷', 'ぶた', 'ぶーぶー', '#ff8fab'], ['🐸', 'かえる', 'けろけろ', '#52b788'], ['🐘', 'ぞう', 'ぱおーん', '#9d8df1'],
+  ['🦁', 'らいおん', 'がおー', '#fb8500'], ['🐔', 'にわとり', 'こけこっこー', '#e76f51'], ['🐵', 'おさる', 'うっきっきー', '#bc6c25'],
+  ['🐭', 'ねずみ', 'ちゅうちゅう', '#90a4ae'], ['🐰', 'うさぎ', 'ぴょんぴょん', '#f9a8d4'], ['🦆', 'あひる', 'があがあ', '#4cc9f0'],
+  ['🐻', 'くま', 'がおがお', '#a47148'], ['🐑', 'ひつじ', 'めえめえ', '#a3b18a'], ['🐴', 'うま', 'ひひーん', '#dda15e'],
+];
+const VEHICLES = [
+  ['🚗', 'くるま', 'ぶっぶー', '#e63946'], ['🚌', 'バス', 'ぷっぷー', '#2a9d8f'], ['🚓', 'パトカー', 'うー、うー', '#1d3557'],
+  ['🚑', 'きゅうきゅうしゃ', 'ぴーぽー、ぴーぽー', '#e76f51'], ['🚒', 'しょうぼうしゃ', 'うーかんかん', '#d00000'], ['🚃', 'でんしゃ', 'がたんごとん', '#43aa8b'],
+  ['🚄', 'しんかんせん', 'びゅーん', '#4361ee'], ['✈️', 'ひこうき', 'ぶーん', '#48cae4'], ['🚁', 'ヘリコプター', 'ばらばらばら', '#577590'],
+  ['🚀', 'ロケット', 'どかーん', '#3a0ca3'], ['🚜', 'トラクター', 'ごとごと', '#6a994e'], ['🚲', 'じてんしゃ', 'ちりんちりん', '#f77f00'], ['⛵', 'おふね', 'ぼー', '#0077b6'],
+];
+const FOODS = [
+  ['🍎', 'りんご', 'しゃきしゃき', '#d62828'], ['🍌', 'バナナ', 'もぐもぐ', '#f9c74f'], ['🍓', 'いちご', 'あまーい', '#ef476f'],
+  ['🍇', 'ぶどう', 'つぶつぶ', '#7b2cbf'], ['🍊', 'みかん', 'すっぱい', '#f8961e'], ['🍉', 'すいか', 'しゃくしゃく', '#43aa8b'],
+  ['🍑', 'もも', 'ふわふわ', '#ffafcc'], ['🍙', 'おにぎり', 'おいしいね', '#6c757d'], ['🍞', 'パン', 'ふかふか', '#dda15e'],
+  ['🍰', 'ケーキ', 'おいしいね', '#f4acb7'], ['🍦', 'アイス', 'つめたーい', '#90e0ef'], ['🥕', 'にんじん', 'ぽりぽり', '#fb8500'],
+];
+const COLORS = [
+  ['あか', '#e63946', '🍎'], ['あお', '#1d4ed8', '🐳'], ['きいろ', '#ffd60a', '🍌', 1], ['みどり', '#2a9d8f', '🐸'],
+  ['ピンク', '#ff8fab', '🐷'], ['オレンジ', '#fb8500', '🍊'], ['むらさき', '#7b2cbf', '🍇'], ['みずいろ', '#4cc9f0', '💧', 1],
+  ['しろ', '#ffffff', '☁️', 1], ['くろ', '#151515', '🐧'], ['ちゃいろ', '#8d5524', '🐻'],
+];
+const NUM_WORDS = ['ぜろ', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+const SONGS = [
+  { name: 'きらきらぼし', notes: [60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60, 67, 67, 65, 65, 64, 64, 62, 67, 67, 65, 65, 64, 64, 62, 60, 60, 67, 67, 69, 69, 67, 65, 65, 64, 64, 62, 62, 60] },
+  { name: 'かえるのうた', notes: [60, 62, 64, 65, 64, 62, 60, 64, 65, 67, 69, 67, 65, 64, 60, 60, 60, 60, 60, 60, 62, 62, 64, 64, 65, 65, 64, 62, 60] },
+  { name: 'ドレミのかいだん', notes: [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60] },
+];
+
+/* ---------------- アプリ ---------------- */
+const APPS = {
+  animals: { name: 'どうぶつ', icon: '🐶', bg: 'linear-gradient(140deg,#ffd166,#f77f00)', mount: el => cardsApp(el, ANIMALS) },
+  cars: { name: 'のりもの', icon: '🚗', bg: 'linear-gradient(140deg,#4cc9f0,#4361ee)', mount: el => cardsApp(el, VEHICLES) },
+  food: { name: 'たべもの', icon: '🍎', bg: 'linear-gradient(140deg,#ff8fab,#e63946)', mount: el => cardsApp(el, FOODS) },
+  piano: { name: 'ピアノ', icon: '🎹', bg: 'linear-gradient(140deg,#fff,#cfd8dc)', mount: pianoApp },
+  bubbles: { name: 'あわあわ', icon: '🫧', bg: 'linear-gradient(140deg,#90e0ef,#0096c7)', mount: bubblesApp, fallback: '🔵' },
+  fireworks: { name: 'はなび', icon: '🎆', bg: 'linear-gradient(140deg,#3a0ca3,#14213d)', mount: fireworksApp },
+  draw: { name: 'おえかき', icon: '🖍️', bg: 'linear-gradient(140deg,#fff,#ffe5ec)', mount: drawApp, dark: true },
+  peek: { name: 'ばあ！', icon: '🙈', bg: 'linear-gradient(140deg,#ffe5ec,#ff8fab)', mount: peekApp, dark: true },
+  colors: { name: 'いろ', icon: '🌈', bg: 'linear-gradient(140deg,#fff3b0,#e09f3e)', mount: colorsApp },
+  nums: { name: 'すうじ', icon: '🔢', bg: 'linear-gradient(140deg,#caffbf,#2a9d8f)', mount: numsApp, dark: true },
+  music: { name: 'おんがく', icon: '🎵', bg: 'linear-gradient(140deg,#ff5e62,#ff9966)', mount: musicApp },
+  phone: { name: 'でんわ', icon: '📞', bg: 'linear-gradient(140deg,#5cf07a,#22b14c)', mount: phoneApp, badge: 1 },
+};
+const PAGES = [
+  ['animals', 'cars', 'food', 'piano', 'bubbles', 'fireworks', 'draw', 'peek'],
+  ['colors', 'nums', 'music', 'phone', 'animals', 'bubbles', 'fireworks', 'piano'],
+];
+const DOCK = ['phone', 'bubbles', 'piano', 'draw'];
+
+function iconEl(id) {
+  const a = APPS[id];
+  const e = h('div', 'app-icon');
+  e.dataset.app = id;
+  e.innerHTML = `<div class="ic" style="background:${a.bg}">${a.icon}${a.badge ? `<span class="badge">${a.badge}</span>` : ''}</div><label>${a.name}</label>`;
+  return e;
+}
+function buildHome() {
+  const track = $('#pagesTrack'), dots = $('#dots'), dock = $('#dock');
+  PAGES.forEach(p => { const pg = h('div', 'page'); p.forEach(id => pg.appendChild(iconEl(id))); track.appendChild(pg); dots.appendChild(h('i')); });
+  DOCK.forEach(id => dock.appendChild(iconEl(id)));
+  const pager = makePager($('#pagesVp'), track, PAGES.length, {
+    onChange: i => { [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i)); },
+    onTap: e => { const ic = e.target.closest('.app-icon'); if (ic) openApp(ic.dataset.app, ic); },
+    onSwipe: () => sfx.swish(),
+  });
+  dock.addEventListener('pointerdown', e => { const ic = e.target.closest('.app-icon'); if (ic) ic.classList.add('pressed'); });
+  dock.addEventListener('pointerup', e => {
+    dock.querySelectorAll('.pressed').forEach(x => x.classList.remove('pressed'));
+    const ic = e.target.closest('.app-icon'); if (ic) openApp(ic.dataset.app, ic);
+  });
+  dock.addEventListener('pointercancel', () => dock.querySelectorAll('.pressed').forEach(x => x.classList.remove('pressed')));
+  // 絵文字が出ない古い端末向け
+  requestAnimationFrame(() => document.querySelectorAll('.app-icon').forEach(ic => {
+    const a = APPS[ic.dataset.app]; if (a.fallback && !emojiOk(a.icon)) ic.querySelector('.ic').firstChild.textContent = a.fallback;
+  }));
+  return pager;
+}
+function emojiOk(ch) {
+  try { const c = document.createElement('canvas').getContext('2d'); c.font = '20px sans-serif'; return c.measureText(ch).width > 12; } catch (e) { return true; }
+}
+
+/* 横スワイプのページャー（ホーム画面・カード共通） */
+function makePager(vp, track, count, { onChange, onTap, onSwipe, start = 0 } = {}) {
+  let idx = start, pid = null, x0 = 0, y0 = 0, t0 = 0, dx = 0, horiz = false, pressed = null;
+  const set = (i, anim = true) => {
+    const prev = idx;
+    idx = Math.max(0, Math.min(count - 1, i));
+    track.style.transition = anim ? 'transform .38s cubic-bezier(.2,.8,.2,1)' : 'none';
+    track.style.transform = `translateX(${-idx * 100}%)`;
+    if (onChange) onChange(idx, prev);
+  };
+  vp.addEventListener('pointerdown', e => {
+    if (pid !== null) return;
+    pid = e.pointerId; x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = 0; horiz = false;
+    track.style.transition = 'none';
+    pressed = e.target.closest('.app-icon'); if (pressed) pressed.classList.add('pressed');
+  });
+  vp.addEventListener('pointermove', e => {
+    if (e.pointerId !== pid) return;
+    dx = e.clientX - x0;
+    if (!horiz && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(e.clientY - y0)) { horiz = true; if (pressed) pressed.classList.remove('pressed'); }
+    if (horiz) {
+      let d = dx; if ((idx === 0 && d > 0) || (idx === count - 1 && d < 0)) d *= .3;
+      track.style.transform = `translateX(calc(${-idx * 100}% + ${d}px))`;
+    }
+  });
+  const end = (e, cancel) => {
+    if (e.pointerId !== pid) return;
+    pid = null; if (pressed) pressed.classList.remove('pressed');
+    const moved = Math.hypot(e.clientX - x0, e.clientY - y0);
+    if (horiz) {
+      const w = vp.clientWidth, v = dx / (performance.now() - t0);
+      let n = idx; if (dx < -w * .2 || v < -.45) n++; else if (dx > w * .2 || v > .45) n--;
+      if (n !== idx && n >= 0 && n < count && onSwipe) onSwipe();
+      set(n);
+    } else if (!cancel && moved < 14 && onTap) onTap(e);
+  };
+  vp.addEventListener('pointerup', e => end(e, false));
+  vp.addEventListener('pointercancel', e => end(e, true));
+  set(start, false);
+  return { set, get index() { return idx; } };
+}
+
+/* ---------------- 画面遷移 ---------------- */
+let state = 'lock', current = null, cleanup = null, homePager = null;
+const lock = $('#lock'), home = $('#home'), appEl = $('#app'), status = $('#status'), homebar = $('#homebar');
+function setDark(d) { status.classList.toggle('dark', !!d); homebar.classList.toggle('dark', !!d); }
+
+function openApp(id, fromEl) {
+  if (state !== 'home') return;
+  const a = APPS[id]; if (!a) return;
+  state = 'app'; current = { id, fromEl };
+  appEl.innerHTML = ''; appEl.style.background = '#000'; appEl.style.transform = ''; appEl.className = 'screen show';
+  const r = fromEl.querySelector('.ic').getBoundingClientRect();
+  appEl.style.transformOrigin = `${r.left + r.width / 2}px ${r.top + r.height / 2}px`;
+  sfx.open(); buzz(10);
+  // アプリごとに新しい入れ物を作る（前のアプリのイベントが残らないように）
+  const box = h('div', 'fill'); appEl.appendChild(box);
+  try { cleanup = a.mount(box) || null; } catch (err) { console.error(err); cleanup = null; }
+  setDark(a.dark);
+  appEl.animate([{ transform: 'scale(.12)', opacity: 0, borderRadius: '60px' }, { transform: 'scale(1)', opacity: 1, borderRadius: '0px' }],
+    { duration: 340, easing: 'cubic-bezier(.2,.85,.25,1)' });
+}
+function closeApp() {
+  if (state !== 'app') return;
+  state = 'closing';
+  const done = () => {
+    if (cleanup) try { cleanup(); } catch (e) { console.error(e); }
+    cleanup = null; current = null;
+    appEl.className = 'screen'; appEl.innerHTML = ''; appEl.style.transform = ''; appEl.style.borderRadius = '';
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    setDark(false); state = 'home';
+  };
+  sfx.close();
+  const cur = getComputedStyle(appEl).transform;
+  const anim = appEl.animate([{ transform: cur === 'none' ? 'scale(1)' : cur, opacity: 1, borderRadius: '40px' }, { transform: 'scale(.12)', opacity: 0, borderRadius: '60px' }],
+    { duration: 300, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
+  anim.onfinish = () => { anim.cancel(); done(); };
+}
+function unlock() {
+  state = 'unlocking'; sfx.unlock(); buzz(15);
+  lock.style.transition = 'transform .35s cubic-bezier(.2,.8,.2,1), opacity .35s';
+  lock.style.transform = 'translateY(-100%)'; lock.style.opacity = '0';
+  home.animate([{ transform: 'scale(1.15)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 400, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  setTimeout(() => { lock.style.display = 'none'; state = 'home'; }, 360);
+  keepAwake(); armBackTrap();
+}
+function relock() {
+  if (state === 'app') { if (cleanup) try { cleanup(); } catch (e) { } cleanup = null; appEl.className = 'screen'; appEl.innerHTML = ''; }
+  setDark(false);
+  lock.style.transition = 'none'; lock.style.transform = ''; lock.style.opacity = ''; lock.style.display = '';
+  state = 'lock';
+}
+
+/* グローバルなジェスチャー（ロック解除スワイプ・下から上でホームへ） */
+const phone = $('#phone');
+let gest = null, idleTimer = null;
+const IDLE_MS = 3 * 60 * 1000;
+function activity() { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!document.querySelector('.overlay.show')) relock(); }, IDLE_MS); }
+phone.addEventListener('pointerdown', e => {
+  activity(); ac();
+  if (e.target.closest('#pz, .overlay')) return;
+  if (state === 'lock') {
+    gest = { type: 'lock', id: e.pointerId, y0: e.clientY, t0: performance.now(), dy: 0 };
+    lock.style.transition = 'none';
+  } else if (state === 'app' && e.clientY > innerHeight - 46) {
+    gest = { type: 'home', id: e.pointerId, y0: e.clientY, t0: performance.now(), dy: 0 };
+    e.stopPropagation();
+  }
+}, true);
+phone.addEventListener('pointermove', e => {
+  if (!gest || e.pointerId !== gest.id) return;
+  gest.dy = Math.min(0, e.clientY - gest.y0);
+  if (gest.type === 'lock') { lock.style.transform = `translateY(${gest.dy}px)`; lock.style.opacity = String(1 + gest.dy / innerHeight * 1.2); }
+  else { e.stopPropagation(); const s = Math.max(.5, 1 + gest.dy / 900); appEl.style.transform = `translateY(${gest.dy * .6}px) scale(${s})`; appEl.style.borderRadius = '40px'; }
+}, true);
+function gestEnd(e) {
+  if (!gest || e.pointerId !== gest.id) return;
+  const g = gest; gest = null;
+  const v = g.dy / Math.max(1, performance.now() - g.t0);
+  if (g.type === 'lock') {
+    if (g.dy < -innerHeight * .18 || (v < -.5 && g.dy < -40)) unlock();
+    else {
+      lock.style.transition = 'transform .3s, opacity .3s'; lock.style.transform = ''; lock.style.opacity = '';
+      const b = e.target.closest && e.target.closest('[data-bounce]');
+      if (b && Math.abs(g.dy) < 10) { b.classList.remove('bounce'); void b.offsetWidth; b.classList.add('bounce'); sfx.boing(); }
+    }
+  } else {
+    e.stopPropagation();
+    if (g.dy < -50 || v < -.4) closeApp();
+    else { appEl.style.transition = 'transform .25s'; appEl.style.transform = ''; appEl.style.borderRadius = ''; setTimeout(() => { appEl.style.transition = ''; }, 260); }
+  }
+}
+phone.addEventListener('pointerup', e => { gestEnd(e); goFullscreen(); }, true);
+phone.addEventListener('pointercancel', gestEnd, true);
+
+/* ---------------- 各アプリ ---------------- */
+function bounceEl(el) { el.classList.remove('bounce'); void el.offsetWidth; el.classList.add('bounce'); }
+
+// どうぶつ / のりもの / たべもの
+function cardsApp(el, items) {
+  el.style.background = items[0][3];
+  const vp = h('div', 'cards-vp'), track = h('div', 'cards-track');
+  items.forEach(([e, name, , bg]) => {
+    const p = h('div', 'card-page');
+    p.style.background = `radial-gradient(circle at 50% 40%, rgba(255,255,255,.35), transparent 60%), ${bg}`;
+    p.innerHTML = `<div class="big-emoji"><span class="wiggle" style="display:inline-block">${e}</span></div><div class="big-name">${name}</div>`;
+    track.appendChild(p);
+  });
+  vp.appendChild(track); el.appendChild(vp);
+  const al = h('div', 'arrow l', '‹'), ar = h('div', 'arrow r', '›'); el.append(al, ar);
+  const say = i => { const it = items[i]; speak(`${it[1]}、${it[2]}`); };
+  const pager = makePager(vp, track, items.length, {
+    onChange: (i, prev) => { al.style.display = i === 0 ? 'none' : ''; ar.style.display = i === items.length - 1 ? 'none' : ''; if (i !== prev) say(i); },
+    onSwipe: () => sfx.swish(),
+    onTap: () => {
+      const i = pager.index; const em = track.children[i].querySelector('.big-emoji');
+      bounceEl(em); sfx.boing(); buzz(20); say(i);
+    },
+  });
+  setTimeout(() => say(0), 350);
+}
+
+// あわあわ
+function bubblesApp(el) {
+  el.style.background = 'linear-gradient(#7ae7ff, #3a86ff)';
+  let alive = true;
+  const spawn = (x, y, size) => {
+    if (el.querySelectorAll('.bubble').length > 28) return;
+    const b = h('div', 'bubble');
+    b.style.cssText = `left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px;--h:${Math.floor(rand(0, 360))}`;
+    el.appendChild(b);
+    const drift = rand(-70, 70), dur = rand(5000, 9000);
+    const an = b.animate([
+      { transform: 'translate(0,0) scale(.2)' },
+      { transform: 'translate(0,0) scale(1)', offset: .07 },
+      { transform: `translate(${drift}px,${-(y + size + 60)}px) scale(1)` },
+    ], { duration: dur, easing: 'ease-in' });
+    an.onfinish = () => b.remove();
+    b.addEventListener('pointerdown', ev => { ev.stopPropagation(); popB(b); });
+  };
+  const popB = b => {
+    const r = b.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    b.remove(); sfx.pop(); buzz(15);
+    const hue = b.style.getPropertyValue('--h');
+    for (let i = 0; i < 10; i++) {
+      const s = h('div', 'spark'); s.style.left = cx + 'px'; s.style.top = cy + 'px';
+      s.style.background = `hsl(${+hue + i * 20},95%,75%)`; el.appendChild(s);
+      const a = i / 10 * Math.PI * 2, d = r.width * .7;
+      s.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(.2)`, opacity: 0 }],
+        { duration: 450, easing: 'ease-out' }).onfinish = () => s.remove();
+    }
+  };
+  el.addEventListener('pointerdown', e => { if (e.target.classList.contains('bubble')) return; spawn(e.clientX, e.clientY, rand(70, 140)); sfx.blip(); });
+  el.addEventListener('pointermove', e => {
+    // 指でなぞった所のあわも割れる
+    const t = document.elementFromPoint(e.clientX, e.clientY);
+    if (t && t.classList.contains('bubble') && e.buttons !== 0) popB(t);
+  });
+  const iv = setInterval(() => { if (alive) spawn(rand(40, innerWidth - 40), innerHeight + 40, rand(60, 130)); }, 900);
+  for (let i = 0; i < 6; i++) spawn(rand(40, innerWidth - 40), rand(innerHeight * .4, innerHeight), rand(60, 130));
+  return () => { alive = false; clearInterval(iv); };
+}
+
+// ピアノ
+function pianoApp(el) {
+  const notes = [60, 62, 64, 65, 67, 69, 71, 72];
+  const cols = ['#ff595e', '#ff924c', '#ffca3a', '#8ac926', '#52a675', '#1982c4', '#4267ac', '#6a4c93'];
+  const pals = ['🐶', '🐱', '🐤', '🐸', '🐢', '🐳', '🐧', '🦄'];
+  const names = ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'];
+  const wrap = h('div', 'piano');
+  notes.forEach((n, i) => { const k = h('div', 'key', `${pals[i]}<b>${names[i]}</b>`); k.style.background = cols[i]; k.dataset.i = i; wrap.appendChild(k); });
+  el.appendChild(wrap);
+  const last = new Map();
+  const play = (k, x, y) => {
+    const i = +k.dataset.i, f = midi(notes[i]);
+    tone(f, .9, 'triangle', .28); tone(f * 2, .5, 'sine', .06);
+    buzz(8);
+    k.classList.add('on'); setTimeout(() => k.classList.remove('on'), 160);
+    const nt = h('div', 'note', pick(['♪', '♫', '🎵', '🎶']));
+    nt.style.left = (x - 20) + 'px'; nt.style.top = (y - 30) + 'px'; nt.style.color = '#fff'; el.appendChild(nt);
+    nt.animate([{ transform: 'translateY(0) scale(.6)', opacity: 1 }, { transform: `translate(${rand(-40, 40)}px,-120px) scale(1.3)`, opacity: 0 }], { duration: 900, easing: 'ease-out' }).onfinish = () => nt.remove();
+  };
+  const keyAt = (x, y) => { const t = document.elementFromPoint(x, y); return t && t.closest('.key'); };
+  wrap.addEventListener('pointerdown', e => { const k = keyAt(e.clientX, e.clientY); if (k) { last.set(e.pointerId, k); play(k, e.clientX, e.clientY); } });
+  wrap.addEventListener('pointermove', e => {
+    if (!last.has(e.pointerId)) return;
+    const k = keyAt(e.clientX, e.clientY);
+    if (k && k !== last.get(e.pointerId)) { last.set(e.pointerId, k); play(k, e.clientX, e.clientY); }
+  });
+  const up = e => last.delete(e.pointerId);
+  wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);
+}
+
+// 共通キャンバス
+function makeCanvas(el) {
+  const cv = h('canvas'); cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none';
+  el.appendChild(cv);
+  const g = cv.getContext('2d');
+  const o = { cv, g, W: 0, H: 0 };
+  const rs = () => {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    o.W = innerWidth; o.H = innerHeight; cv.width = o.W * dpr; cv.height = o.H * dpr;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); if (o.onResize) o.onResize();
+  };
+  rs(); window.addEventListener('resize', rs);
+  o.dispose = () => window.removeEventListener('resize', rs);
+  return o;
+}
+
+// はなび
+function fireworksApp(el) {
+  el.style.background = '#0b1026';
+  const c = makeCanvas(el), g = c.g;
+  const parts = [], rockets = [];
+  let raf, alive = true;
+  const explode = (x, y) => {
+    const hue = rand(0, 360), n = 80, big = rand(2.5, 5.5);
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * 2 * i / n, sp = big * rand(.5, 1.1);
+      parts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, hue: hue + rand(-25, 25), s: rand(1.6, 3.2) });
+    }
+    if (parts.length > 2000) parts.splice(0, parts.length - 2000);
+    sfx.boom(); buzz(30);
+  };
+  const launch = () => { rockets.push({ x: rand(c.W * .15, c.W * .85), y: c.H, vy: -rand(9, 13), ty: c.H * rand(.15, .45) }); sfx.whistle(); };
+  const loop = () => {
+    if (!alive) return;
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = 'rgba(11,16,38,.22)'; g.fillRect(0, 0, c.W, c.H);
+    g.globalCompositeOperation = 'lighter';
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i]; r.y += r.vy; r.vy += .14;
+      g.fillStyle = '#ffd'; g.beginPath(); g.arc(r.x, r.y, 3, 0, 7); g.fill();
+      if (r.y <= r.ty || r.vy > -1.5) { explode(r.x, r.y); rockets.splice(i, 1); }
+    }
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.x += p.vx; p.y += p.vy; p.vy += .05; p.vx *= .985; p.vy *= .985; p.life -= .011;
+      if (p.life <= 0) { parts.splice(i, 1); continue; }
+      g.fillStyle = `hsla(${p.hue},100%,62%,${p.life})`; g.beginPath(); g.arc(p.x, p.y, p.s, 0, 7); g.fill();
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  c.cv.addEventListener('pointerdown', e => explode(e.clientX, e.clientY));
+  const iv = setInterval(launch, 1700);
+  launch(); loop();
+  return () => { alive = false; cancelAnimationFrame(raf); clearInterval(iv); c.dispose(); };
+}
+
+// おえかき
+function drawApp(el) {
+  el.style.background = '#fff';
+  const c = makeCanvas(el), g = c.g;
+  let hue = rand(0, 360), lastSnd = 0;
+  const last = new Map();
+  const dot = (x, y) => { g.fillStyle = `hsl(${hue},90%,55%)`; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); };
+  c.cv.addEventListener('pointerdown', e => { last.set(e.pointerId, { x: e.clientX, y: e.clientY }); dot(e.clientX, e.clientY); tone(midi(pick([72, 74, 76, 79, 81])), .25, 'sine', .12); });
+  c.cv.addEventListener('pointermove', e => {
+    const p = last.get(e.pointerId); if (!p) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = 24;
+    let px = p.x, py = p.y;
+    for (const ev of (evs.length ? evs : [e])) {
+      hue = (hue + 1.2) % 360; g.strokeStyle = `hsl(${hue},90%,55%)`;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(ev.clientX, ev.clientY); g.stroke();
+      px = ev.clientX; py = ev.clientY;
+    }
+    last.set(e.pointerId, { x: px, y: py });
+    const now = performance.now();
+    if (now - lastSnd > 120) { lastSnd = now; tone(300 + (1 - py / c.H) * 900, .12, 'sine', .05); }
+  });
+  const up = e => last.delete(e.pointerId);
+  c.cv.addEventListener('pointerup', up); c.cv.addEventListener('pointercancel', up);
+  const fab = h('div', 'fab', '🧽'); el.appendChild(fab);
+  fab.addEventListener('pointerdown', e => {
+    e.stopPropagation(); bounceEl(fab); sfx.swish(); speak('きれいきれい');
+    c.cv.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }).onfinish = () => g.clearRect(0, 0, c.W, c.H);
+  });
+  return () => c.dispose();
+}
+
+// いないいないばあ
+function peekApp(el) {
+  const FACES = ['👶', '😆', '🐻', '🐶', '🐼', '😜', '🐱', '🐵', '🤡', '🐰'];
+  const w = h('div', 'peek');
+  w.innerHTML = `<div class="peek-stage"><div class="peek-face">👶</div><div class="hand l">✋</div><div class="hand r">✋</div></div><div class="peek-text">いないいない…</div>`;
+  el.appendChild(w);
+  const face = $('.peek-face', w), text = $('.peek-text', w);
+  let open = false, timer;
+  const cover = () => { open = false; w.classList.remove('open'); text.textContent = 'いないいない…'; speak('いないいない', { pitch: 1.5, rate: .8 }); tone(392, .3, 'triangle', .15); tone(330, .4, 'triangle', .15, .25); };
+  const reveal = () => {
+    clearTimeout(timer);
+    if (!open) { face.textContent = pick(FACES); open = true; w.classList.add('open'); text.textContent = 'ばあ！'; speak('ばあ！', { pitch: 1.8, rate: 1 }); sfx.giggle(); buzz([20, 40, 20]); }
+    else { sfx.boing(); }
+    bounceEl(face);
+    timer = setTimeout(cover, 2200);
+  };
+  w.addEventListener('pointerdown', reveal);
+  setTimeout(() => speak('いないいない', { pitch: 1.5, rate: .8 }), 350);
+  return () => clearTimeout(timer);
+}
+
+// いろ
+function colorsApp(el) {
+  const w = h('div', 'colors'); el.appendChild(w);
+  let i = 0;
+  const show = () => {
+    const [name, col, em, dark] = COLORS[i];
+    w.style.color = dark ? '#333' : '#fff';
+    w.innerHTML = `<div class="big-emoji">${em}</div><div class="big-name" style="color:inherit">${name}</div>`;
+  };
+  w.style.background = COLORS[0][1]; show();
+  w.addEventListener('pointerdown', e => {
+    i = (i + 1) % COLORS.length;
+    const col = COLORS[i][1];
+    const R = Math.hypot(Math.max(e.clientX, innerWidth - e.clientX), Math.max(e.clientY, innerHeight - e.clientY));
+    const rp = h('div', 'ripple'); rp.style.cssText = `left:${e.clientX - R}px;top:${e.clientY - R}px;width:${R * 2}px;height:${R * 2}px;background:${col}`;
+    w.insertBefore(rp, w.firstChild);
+    rp.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' }).onfinish = () => { w.style.background = col; rp.remove(); };
+    show(); bounceEl($('.big-emoji', w)); speak(COLORS[i][0]); tone(midi(pick([67, 69, 72, 74, 76])), .3, 'sine', .2); buzz(10);
+  });
+  setTimeout(() => speak(COLORS[0][0]), 350);
+}
+
+// すうじ
+function numsApp(el) {
+  const w = h('div', 'nums'); el.appendChild(w);
+  w.innerHTML = `<div class="num-disp"><div class="num-big">0</div><div class="num-items"></div></div><div class="num-pad"></div>`;
+  const big = $('.num-big', w), items = $('.num-items', w), pad = $('.num-pad', w);
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⭐', '0', '❤️'];
+  const cols = ['#ff595e', '#ff924c', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#f15bb5', '#00bbf9', '#00c49a', '#9b5de5', '#fb5607', '#ef476f'];
+  const ITEMS = ['🍎', '🍓', '🐟', '🚗', '⭐', '🎈', '🐤', '🍪'];
+  keys.forEach((k, i) => { const b = h('div', 'nk', k); b.style.background = cols[i]; b.dataset.k = k; pad.appendChild(b); });
+  pad.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.nk'); if (!b) return;
+    b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 120); buzz(10);
+    const k = b.dataset.k;
+    if (k === '⭐' || k === '❤️') { dtmf(k === '⭐' ? '*' : '#'); big.textContent = k; items.textContent = k.repeat(5); sfx.chime(); speak(k === '⭐' ? 'きらきら' : 'だいすき'); }
+    else { dtmf(k); const n = +k; big.textContent = k; items.textContent = pick(ITEMS).repeat(n); speak(NUM_WORDS[n]); }
+    bounceEl(big);
+  });
+}
+
+// おんがく（タップするたびに曲が1音ずつ進む）
+function musicApp(el) {
+  const w = h('div', 'music'); el.appendChild(w);
+  let si = 0, ni = 0;
+  w.innerHTML = `<div class="music-title"></div><div class="music-prog"></div><div class="big-emoji">🌟</div><div class="music-hint">どこでも タップ！</div>`;
+  const title = $('.music-title', w), prog = $('.music-prog', w), star = $('.big-emoji', w);
+  const setSong = () => {
+    const s = SONGS[si]; title.textContent = '🎵 ' + s.name; prog.innerHTML = ''; s.notes.forEach(() => prog.appendChild(h('i'))); ni = 0;
+  };
+  setSong();
+  const EM = ['🌟', '🌙', '🎈', '🐤', '🦋', '🌈', '🍭', '🐟'];
+  w.addEventListener('pointerdown', e => {
+    const s = SONGS[si]; if (ni >= s.notes.length) return;
+    const n = s.notes[ni];
+    tone(midi(n), .6, 'triangle', .3); tone(midi(n + 12), .4, 'sine', .07);
+    prog.children[ni].classList.add('on'); ni++;
+    star.textContent = EM[(n - 60 + 12) % EM.length]; bounceEl(star); buzz(8);
+    const nt = h('div', 'note', pick(['♪', '♫', '🎵', '🎶']));
+    nt.style.cssText += `left:${e.clientX - 20}px;top:${e.clientY - 30}px;color:hsl(${rand(0, 360)},90%,70%)`; w.appendChild(nt);
+    nt.animate([{ transform: 'scale(.5)', opacity: 1 }, { transform: `translate(${rand(-60, 60)}px,-160px) scale(1.4)`, opacity: 0 }], { duration: 1000, easing: 'ease-out' }).onfinish = () => nt.remove();
+    if (ni >= s.notes.length) {
+      setTimeout(() => { sfx.chime(); speak('じょうずだね！'); star.textContent = '👏'; bounceEl(star); }, 500);
+      setTimeout(() => { si = (si + 1) % SONGS.length; setSong(); star.textContent = '🌟'; }, 2600);
+    }
+  });
+}
+
+// でんわ
+function phoneApp(el) {
+  const CALLERS = [['🐻', 'くまさん'], ['🐰', 'うさぎさん'], ['👵', 'ばあば'], ['👴', 'じいじ'], ['👩', 'ママ'], ['👨', 'パパ'], ['🐼', 'パンダさん'], ['🐶', 'わんちゃん']];
+  const TALK = ['もしもし〜', 'げんきかな？', 'なにしてるの？', 'いっしょに あそぼうね', 'だいすきだよ', 'おーい！', 'いいこだね', 'あはは、たのしいね', 'ごはん たべた？', 'ばいばーい'];
+  const w = h('div', 'call'); el.appendChild(w);
+  let timers = [], ring = null, talkIv = null, sec = 0, secIv = null, caller;
+  const T = (f, ms) => timers.push(setTimeout(f, ms));
+  const stopAll = () => { timers.forEach(clearTimeout); timers = []; clearInterval(ring); clearInterval(talkIv); clearInterval(secIv); ring = talkIv = secIv = null; if (navigator.vibrate) try { navigator.vibrate(0); } catch (e) { } };
+  const btn = (cls, ic, label) => `<div class="cbtn" data-b="${label}"><div class="c ${cls}"><span>${ic}</span></div>${label}</div>`;
+  const ringing = () => {
+    stopAll(); caller = pick(CALLERS);
+    w.innerHTML = `<div class="avatar">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub">携帯電話</div>
+      <div class="call-btns">${btn('red', '📞', '拒否')}${btn('green pulse', '📞', '応答')}</div>`;
+    const ringOnce = () => { [0, .15, .3, .45].forEach((t, i) => tone(i % 2 ? 1318 : 1046, .14, 'sine', .14, t)); buzz([400, 200, 400]); };
+    ringOnce(); ring = setInterval(ringOnce, 1800);
+  };
+  const talking = () => {
+    stopAll(); sec = 0;
+    w.innerHTML = `<div class="avatar talk">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub" id="ctime">00:00</div>
+      <div class="grid6">${btn('gray', '🔇', '消音')}${btn('gray', '⌨️', 'キーパッド')}${btn('gray', '🔊', 'スピーカー')}${btn('gray', '➕', '追加')}${btn('gray', '📹', 'ビデオ')}${btn('gray', '👤', '連絡先')}</div>
+      <div class="call-btns" style="margin-top:0;justify-content:center">${btn('red', '📞', '終了')}</div>`;
+    secIv = setInterval(() => { sec++; const t = w.querySelector('#ctime'); if (t) t.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }, 1000);
+    T(() => speak('もしもし〜！' + caller[1] + 'だよ'), 400);
+    talkIv = setInterval(() => speak(pick(TALK)), 3800);
+  };
+  const keypad = () => {
+    const grid = w.querySelector('.grid6'); if (!grid) return;
+    grid.className = 'dial';
+    grid.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map(k => `<div class="cbtn" data-k="${k}"><div class="c gray">${k}</div></div>`).join('');
+  };
+  const ended = () => {
+    stopAll();
+    const sub = w.querySelector('.call-sub'); if (sub) sub.textContent = '通話終了';
+    const av = w.querySelector('.avatar'); if (av) av.classList.remove('talk');
+    tone(480, .25, 'sine', .15); tone(480, .25, 'sine', .15, .35); speak('ばいばーい');
+    T(ringing, 3000);
+  };
+  w.addEventListener('pointerdown', e => {
+    const k = e.target.closest('[data-k]');
+    if (k) { const c = k.querySelector('.c'); c.classList.add('on'); setTimeout(() => c.classList.remove('on'), 150); dtmf(k.dataset.k); buzz(10); return; }
+    const b = e.target.closest('[data-b]'); if (!b) { if (e.target.closest('.avatar')) { bounceEl(e.target.closest('.avatar')); sfx.boing(); } return; }
+    const l = b.dataset.b; buzz(15);
+    if (l === '応答') talking();
+    else if (l === '拒否' || l === '終了') ended();
+    else if (l === 'キーパッド') { sfx.tap(); keypad(); }
+    else { const c = b.querySelector('.c'); c.classList.toggle('on'); sfx.tap(); }
+  });
+  ringing();
+  return stopAll;
+}
+
+/* ---------------- 保護者ゲート ---------------- */
+const pz = $('#pz'), pzRing = $('#pzRing'), gate = $('#gate'), menu = $('#menu'), bye = $('#bye');
+let pzStart = 0, pzRaf = 0, pzId = null;
+const HOLD = 3000;
+pz.addEventListener('pointerdown', e => {
+  e.stopPropagation(); pzId = e.pointerId; pzStart = performance.now();
+  const step = () => {
+    const t = performance.now() - pzStart;
+    pzRing.style.setProperty('--p', Math.min(100, t / HOLD * 100));
+    pzRing.style.opacity = t > 700 ? '1' : '0';
+    if (t >= HOLD) { pzReset(); openGate(); return; }
+    pzRaf = requestAnimationFrame(step);
+  };
+  pzRaf = requestAnimationFrame(step);
+});
+const pzReset = () => { cancelAnimationFrame(pzRaf); pzId = null; pzRing.style.opacity = '0'; };
+pz.addEventListener('pointerup', e => { if (e.pointerId === pzId) pzReset(); });
+pz.addEventListener('pointercancel', pzReset);
+
+let gateAns = 0, gateIn = '', gateTimer;
+function newQ() {
+  const a = 2 + Math.floor(Math.random() * 8); const bMin = Math.max(2, 11 - a);
+  const b = bMin + Math.floor(Math.random() * (10 - bMin));
+  gateAns = a + b; gateIn = '';
+  $('#gateQ').textContent = `${a} ＋ ${b} ＝ ？`; $('#gateA').textContent = '';
+}
+function openGate() { newQ(); gate.classList.add('show'); armGateTimer(); }
+function closeGate() { gate.classList.remove('show'); clearTimeout(gateTimer); }
+function armGateTimer() { clearTimeout(gateTimer); gateTimer = setTimeout(closeGate, 20000); }
+const gp = $('#gatePad');
+['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].forEach(k => { const b = h('button', k === 'OK' ? 'ok' : '', k); b.dataset.k = k; gp.appendChild(b); });
+gp.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; armGateTimer();
+  const k = b.dataset.k, A = $('#gateA');
+  if (k === '⌫') gateIn = gateIn.slice(0, -1);
+  else if (k === 'OK') {
+    if (+gateIn === gateAns && gateIn !== '') { closeGate(); openMenu(); return; }
+    A.classList.remove('shake'); void A.offsetWidth; A.classList.add('shake'); setTimeout(newQ, 400); return;
+  } else if (gateIn.length < 3) gateIn += k;
+  A.textContent = gateIn;
+});
+$('#gateCancel').addEventListener('click', closeGate);
+
+function openMenu() {
+  menu.querySelectorAll('[data-set]').forEach(i => { i.checked = !!settings[i.dataset.set]; });
+  menu.classList.add('show');
+}
+menu.querySelectorAll('[data-set]').forEach(i => i.addEventListener('change', () => { settings[i.dataset.set] = i.checked; saveSettings(); }));
+$('#menuBack').addEventListener('click', () => { menu.classList.remove('show'); goFullscreen(); });
+$('#menuFs').addEventListener('click', () => goFullscreen(true));
+$('#menuExit').addEventListener('click', () => {
+  exiting = true; menu.classList.remove('show'); bye.classList.add('show');
+  leaveFullscreen(); if (wakeLock) wakeLock.release().catch(() => { }); clearTimeout(idleTimer);
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+});
+$('#byeAgain').addEventListener('click', () => { exiting = false; bye.classList.remove('show'); goFullscreen(); keepAwake(); armBackTrap(); activity(); });
+
+/* ---------------- 起動 ---------------- */
+homePager = buildHome();
+armBackTrap(); activity();
+if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => { });

@@ -67,19 +67,33 @@ const sfx = {
 const DTMF = { 1: [697, 1209], 2: [697, 1336], 3: [697, 1477], 4: [770, 1209], 5: [770, 1336], 6: [770, 1477], 7: [852, 1209], 8: [852, 1336], 9: [852, 1477], '*': [941, 1209], 0: [941, 1336], '#': [941, 1477] };
 function dtmf(k) { const p = DTMF[k]; if (!p) return; tone(p[0], .18, 'sine', .15); tone(p[1], .18, 'sine', .15); }
 
-let jaVoice = null;
-function loadVoice() {
+/* 読み上げ：端末の日本語音声から、なるべく自然な声（拡張/プレミアム）を男女別に選ぶ */
+const FEMALE_RE = /kyoko|o-?ren|nanami|haruka|ayumi|mizuki|sayaka|female|女性|google/i;
+const MALE_RE = /otoya|hattori|ichiro|keita|daichi|naoki|male(?!.*female)|男性/i;
+let jaVoices = [];
+const voiceQuality = v => (/premium|プレミアム/i.test(v.name + v.voiceURI) ? 3 : /enhanced|拡張|高品質|neural/i.test(v.name + v.voiceURI) ? 2 : 1) + (v.localService ? .5 : 0);
+function loadVoices() {
   if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
-  jaVoice = vs.find(v => /kyoko|o-ren|nanami|google/i.test(v.name)) || vs[0] || null;
+  jaVoices = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang)).sort((a, b) => voiceQuality(b) - voiceQuality(a));
+  if (typeof fillVoiceSelects === 'function') fillVoiceSelects();
 }
-if ('speechSynthesis' in window) { loadVoice(); speechSynthesis.onvoiceschanged = loadVoice; }
-function speak(text, { pitch = 1.4, rate = .95 } = {}) {
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; setTimeout(loadVoices, 800); }
+function pickVoice(gender) {
+  const chosen = settings[gender === 'm' ? 'voiceM' : 'voiceF'];
+  if (chosen) { const v = jaVoices.find(x => x.voiceURI === chosen); if (v) return v; }
+  const re = gender === 'm' ? MALE_RE : FEMALE_RE;
+  return jaVoices.find(v => re.test(v.name)) || null;
+}
+// gender: 'f' | 'm'。男性の声が端末にない時は少しだけ低くして代用
+function speak(text, { gender = 'f', pitch = 1.05, rate = .95 } = {}) {
   if (!settings.voice || !('speechSynthesis' in window)) return;
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ja-JP'; u.pitch = pitch; u.rate = rate; if (jaVoice) u.voice = jaVoice;
+    const u = new SpeechSynthesisUtterance(String(text).replace(/[〜~]/g, 'ー'));
+    let v = pickVoice(gender);
+    if (!v && gender === 'm') { v = pickVoice('f') || jaVoices[0] || null; pitch = Math.min(pitch, .85); }
+    if (!v) v = jaVoices[0] || null;
+    u.lang = 'ja-JP'; u.pitch = pitch; u.rate = rate; if (v) u.voice = v;
     speechSynthesis.speak(u);
   } catch (e) { /* ignore */ }
 }
@@ -555,16 +569,16 @@ function peekApp(el) {
   el.appendChild(w);
   const face = $('.peek-face', w), text = $('.peek-text', w);
   let open = false, timer;
-  const cover = () => { open = false; w.classList.remove('open'); text.textContent = 'いないいない…'; speak('いないいない', { pitch: 1.5, rate: .8 }); tone(392, .3, 'triangle', .15); tone(330, .4, 'triangle', .15, .25); };
+  const cover = () => { open = false; w.classList.remove('open'); text.textContent = 'いないいない…'; speak('いないいない', { pitch: 1.1, rate: .85 }); tone(392, .3, 'triangle', .15); tone(330, .4, 'triangle', .15, .25); };
   const reveal = () => {
     clearTimeout(timer);
-    if (!open) { face.textContent = pick(FACES); open = true; w.classList.add('open'); text.textContent = 'ばあ！'; speak('ばあ！', { pitch: 1.8, rate: 1 }); sfx.giggle(); buzz([20, 40, 20]); }
+    if (!open) { face.textContent = pick(FACES); open = true; w.classList.add('open'); text.textContent = 'ばあ！'; speak('ばあ！', { pitch: 1.15, rate: 1 }); sfx.giggle(); buzz([20, 40, 20]); }
     else { sfx.boing(); }
     bounceEl(face);
     timer = setTimeout(cover, 2200);
   };
   w.addEventListener('pointerdown', reveal);
-  setTimeout(() => speak('いないいない', { pitch: 1.5, rate: .8 }), 350);
+  setTimeout(() => speak('いないいない', { pitch: 1.1, rate: .85 }), 350);
   return () => clearTimeout(timer);
 }
 
@@ -638,8 +652,13 @@ function musicApp(el) {
 
 // でんわ
 function phoneApp(el) {
-  const CALLERS = [['🐻', 'くまさん'], ['🐰', 'うさぎさん'], ['👵', 'ばあば'], ['👴', 'じいじ'], ['👩', 'ママ'], ['👨', 'パパ'], ['🐼', 'パンダさん'], ['🐶', 'わんちゃん']];
-  const TALK = ['もしもし〜', 'げんきかな？', 'なにしてるの？', 'いっしょに あそぼうね', 'だいすきだよ', 'おーい！', 'いいこだね', 'あはは、たのしいね', 'ごはん たべた？', 'ばいばーい'];
+  // [絵文字, 名前, 性別, 声の高さ, 話す速さ]
+  const CALLERS = [
+    ['🐻', 'くまさん', 'm', .95, .95], ['🐰', 'うさぎさん', 'f', 1.15, 1], ['👵', 'ばあば', 'f', 1, .85], ['👴', 'じいじ', 'm', .95, .85],
+    ['👩', 'ママ', 'f', 1.05, .95], ['👨', 'パパ', 'm', 1, .95], ['🐼', 'パンダさん', 'f', 1.1, .95], ['🐶', 'わんちゃん', 'm', 1.05, 1],
+  ];
+  const TALK = ['もしもし', 'げんきかな？', 'なにしてるの？', 'いっしょに あそぼうね', 'だいすきだよ', 'おーい！', 'いいこだね', 'あはは、たのしいね', 'ごはん たべた？', 'ばいばーい'];
+  const say = t => speak(t, { gender: caller[2], pitch: caller[3], rate: caller[4] });
   const w = h('div', 'call'); el.appendChild(w);
   let timers = [], ring = null, talkIv = null, sec = 0, secIv = null, caller;
   const T = (f, ms) => timers.push(setTimeout(f, ms));
@@ -658,8 +677,8 @@ function phoneApp(el) {
       <div class="grid6">${btn('gray', '🔇', '消音')}${btn('gray', '⌨️', 'キーパッド')}${btn('gray', '🔊', 'スピーカー')}${btn('gray', '➕', '追加')}${btn('gray', '📹', 'ビデオ')}${btn('gray', '👤', '連絡先')}</div>
       <div class="call-btns" style="margin-top:0;justify-content:center">${btn('red', '📞', '終了')}</div>`;
     secIv = setInterval(() => { sec++; const t = w.querySelector('#ctime'); if (t) t.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }, 1000);
-    T(() => speak('もしもし〜！' + caller[1] + 'だよ'), 400);
-    talkIv = setInterval(() => speak(pick(TALK)), 3800);
+    T(() => say('もしもし！' + caller[1] + 'だよ'), 400);
+    talkIv = setInterval(() => say(pick(TALK)), 3800);
   };
   const keypad = () => {
     const grid = w.querySelector('.grid6'); if (!grid) return;
@@ -670,7 +689,7 @@ function phoneApp(el) {
     stopAll();
     const sub = w.querySelector('.call-sub'); if (sub) sub.textContent = '通話終了';
     const av = w.querySelector('.avatar'); if (av) av.classList.remove('talk');
-    tone(480, .25, 'sine', .15); tone(480, .25, 'sine', .15, .35); speak('ばいばーい');
+    tone(480, .25, 'sine', .15); tone(480, .25, 'sine', .15, .35); say('ばいばーい');
     T(ringing, 3000);
   };
   w.addEventListener('pointerdown', e => {
@@ -732,10 +751,32 @@ $('#gateCancel').addEventListener('click', closeGate);
 
 function openMenu() {
   menu.querySelectorAll('[data-set]').forEach(i => { i.checked = !!settings[i.dataset.set]; });
-  deadRange.value = settings.deadMm; applyDead();
+  deadRange.value = settings.deadMm; applyDead(); loadVoices();
   menu.classList.add('show');
 }
 menu.querySelectorAll('[data-set]').forEach(i => i.addEventListener('change', () => { settings[i.dataset.set] = i.checked; saveSettings(); }));
+// 声の選択（保護者メニュー）
+function fillVoiceSelects() {
+  ['F', 'M'].forEach(g => {
+    const sel = document.getElementById('voice' + g); if (!sel) return;
+    const cur = settings['voice' + g] || '';
+    sel.innerHTML = '<option value="">おまかせ</option>' + jaVoices.map(v => {
+      const q = voiceQuality(v) >= 3 ? '★★★' : voiceQuality(v) >= 2 ? '★★' : '★';
+      const o = document.createElement('option'); o.value = v.voiceURI; o.textContent = `${v.name} ${q}`; return o.outerHTML;
+    }).join('');
+    sel.value = jaVoices.some(v => v.voiceURI === cur) ? cur : '';
+  });
+  const info = document.getElementById('voiceInfo');
+  if (info) info.textContent = jaVoices.length ? `この端末の日本語の声：${jaVoices.length}種類` : '日本語の声が見つかりません';
+}
+['F', 'M'].forEach(g => {
+  document.getElementById('voice' + g).addEventListener('change', e => { settings['voice' + g] = e.target.value; saveSettings(); });
+  document.getElementById('test' + g).addEventListener('click', () => {
+    const was = settings.voice; settings.voice = true;
+    speak(g === 'F' ? 'もしもし、ママだよ。だいすきだよ' : 'もしもし、パパだよ。げんきかな？', { gender: g.toLowerCase() });
+    settings.voice = was;
+  });
+});
 const deadRange = $('#deadRange');
 deadRange.addEventListener('input', () => { settings.deadMm = +deadRange.value; applyDead(); saveSettings(); });
 $('#menuBack').addEventListener('click', () => { menu.classList.remove('show'); goFullscreen(); });

@@ -82,6 +82,12 @@
       <div class="card-title">保護者メニュー</div>
       <label class="row"><span>🔊 おと</span><input type="checkbox" data-set="sound"></label>
       <label class="row"><span>🗣️ こえ（読み上げ）</span><input type="checkbox" data-set="voice"></label>
+      <div class="voicebox">
+        <div class="vrow"><span>👩 女性の声</span><select id="voiceF"></select><button class="btn sm" id="testF">▶</button></div>
+        <div class="vrow"><span>👨 男性の声</span><select id="voiceM"></select><button class="btn sm" id="testM">▶</button></div>
+        <p class="note-s" id="voiceInfo"></p>
+        <p class="note-s">★が多いほど自然な声です。iPhoneは <b>設定 → アクセシビリティ → 読み上げコンテンツ → 声 → 日本語</b> で「Kyoko（拡張）」「Otoya（拡張）」などをダウンロードすると、ぐっと自然になります（ダウンロード後にアプリを開き直してください）。</p>
+      </div>
       <label class="row"><span>📳 バイブ（Androidのみ）</span><input type="checkbox" data-set="vibe"></label>
       <label class="row"><span>⛶ 自動で全画面にする</span><input type="checkbox" data-set="fullscreen"></label>
       <label class="row col"><span>⬇️ 下の さわらない余白：<b id="deadVal"></b></span><input type="range" min="0" max="25" step="1" id="deadRange"></label>

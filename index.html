@@ -17,6 +17,7 @@
 </head>
 <body>
 <div id="phone">
+ <div id="display">
   <div id="wall"></div>
 
   <!-- ロック画面 -->
@@ -33,7 +34,7 @@
     </div>
     <div class="lock-bottom">
       <div class="round" data-bounce>🔦</div>
-      <div class="swipe-hint"><span>︿</span>うえに スワイプ</div>
+      <div class="swipe-hint"><span>︿</span>うえに スワイプ<br>または ホームボタン</div>
       <div class="round" data-bounce>📷</div>
     </div>
   </div>
@@ -52,10 +53,16 @@
     <span id="sbTime">9:41</span>
     <span class="sb-right"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="batt"></span></span>
   </div>
-  <div id="homebar"></div>
 
   <!-- 保護者用：右上を3秒長押し -->
   <div id="pz"><div id="pzRing"></div></div>
+ </div>
+
+ <!-- 本体下部のホームボタン（その下は「さわらない余白」：アクセスガイドで無効にする領域） -->
+ <div id="bezel">
+  <div id="homeBtn"><i></i></div>
+  <div id="dead"></div>
+ </div>
 
   <!-- 保護者ゲート（計算問題） -->
   <div id="gate" class="overlay">
@@ -77,6 +84,8 @@
       <label class="row"><span>🗣️ こえ（読み上げ）</span><input type="checkbox" data-set="voice"></label>
       <label class="row"><span>📳 バイブ（Androidのみ）</span><input type="checkbox" data-set="vibe"></label>
       <label class="row"><span>⛶ 自動で全画面にする</span><input type="checkbox" data-set="fullscreen"></label>
+      <label class="row col"><span>⬇️ 下の さわらない余白：<b id="deadVal"></b></span><input type="range" min="0" max="25" step="1" id="deadRange"></label>
+      <p class="note-s">iPhoneのアクセスガイドで画面下を無効にする範囲に合わせて調整してください。ホームボタンはこの余白のすぐ上に出ます。</p>
       <details>
         <summary>🔒 ホームに戻れないようにする方法</summary>
         <div class="help">
@@ -85,7 +94,8 @@
           <ol>
             <li>設定 → アクセシビリティ → アクセスガイド をオン</li>
             <li>「パスコード設定」でパスコードを決める</li>
-            <li>このアプリを開いて、サイドボタン（ホームボタン）を<b>3回押す</b> → 「開始」</li>
+            <li>このアプリを開いて、サイドボタン（ホームボタン）を<b>3回押す</b></li>
+            <li>画面下の黒い余白（ホームボタンより下）を指で囲んで<b>無効エリア</b>にする → 「開始」<br>※下からのスワイプでアプリを抜けられなくなります</li>
             <li>終わるときはもう一度3回押してパスコード入力</li>
           </ol>
           <h4>Android：アプリ固定（画面固定）</h4>

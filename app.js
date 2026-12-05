@@ -8,7 +8,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 
 /* ---------------- 設定 ---------------- */
 const settings = Object.assign(
-  { sound: true, voice: true, vibe: true, fullscreen: true },
+  { sound: true, voice: true, vibe: true, fullscreen: true, deadMm: 10 },
   JSON.parse(localStorage.getItem('bs-settings') || '{}')
 );
 const saveSettings = () => localStorage.setItem('bs-settings', JSON.stringify(settings));
@@ -261,8 +261,8 @@ function makePager(vp, track, count, { onChange, onTap, onSwipe, start = 0 } = {
 
 /* ---------------- 画面遷移 ---------------- */
 let state = 'lock', current = null, cleanup = null, homePager = null;
-const lock = $('#lock'), home = $('#home'), appEl = $('#app'), status = $('#status'), homebar = $('#homebar');
-function setDark(d) { status.classList.toggle('dark', !!d); homebar.classList.toggle('dark', !!d); }
+const lock = $('#lock'), home = $('#home'), appEl = $('#app'), status = $('#status'), display = $('#display');
+function setDark(d) { status.classList.toggle('dark', !!d); }
 
 function openApp(id, fromEl) {
   if (state !== 'home') return;
@@ -310,47 +310,58 @@ function relock() {
   state = 'lock';
 }
 
-/* グローバルなジェスチャー（ロック解除スワイプ・下から上でホームへ） */
+/* ロック画面の上スワイプで解除 */
 const phone = $('#phone');
 let gest = null, idleTimer = null;
 const IDLE_MS = 3 * 60 * 1000;
 function activity() { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!document.querySelector('.overlay.show')) relock(); }, IDLE_MS); }
 phone.addEventListener('pointerdown', e => {
   activity(); ac();
-  if (e.target.closest('#pz, .overlay')) return;
+  if (e.target.closest('#pz, .overlay, #bezel')) return;
   if (state === 'lock') {
     gest = { type: 'lock', id: e.pointerId, y0: e.clientY, t0: performance.now(), dy: 0 };
     lock.style.transition = 'none';
-  } else if (state === 'app' && e.clientY > innerHeight - 46) {
-    gest = { type: 'home', id: e.pointerId, y0: e.clientY, t0: performance.now(), dy: 0 };
-    e.stopPropagation();
   }
 }, true);
 phone.addEventListener('pointermove', e => {
   if (!gest || e.pointerId !== gest.id) return;
   gest.dy = Math.min(0, e.clientY - gest.y0);
-  if (gest.type === 'lock') { lock.style.transform = `translateY(${gest.dy}px)`; lock.style.opacity = String(1 + gest.dy / innerHeight * 1.2); }
-  else { e.stopPropagation(); const s = Math.max(.5, 1 + gest.dy / 900); appEl.style.transform = `translateY(${gest.dy * .6}px) scale(${s})`; appEl.style.borderRadius = '40px'; }
+  lock.style.transform = `translateY(${gest.dy}px)`; lock.style.opacity = String(1 + gest.dy / display.clientHeight * 1.2);
 }, true);
 function gestEnd(e) {
   if (!gest || e.pointerId !== gest.id) return;
   const g = gest; gest = null;
   const v = g.dy / Math.max(1, performance.now() - g.t0);
-  if (g.type === 'lock') {
-    if (g.dy < -innerHeight * .18 || (v < -.5 && g.dy < -40)) unlock();
-    else {
-      lock.style.transition = 'transform .3s, opacity .3s'; lock.style.transform = ''; lock.style.opacity = '';
-      const b = e.target.closest && e.target.closest('[data-bounce]');
-      if (b && Math.abs(g.dy) < 10) { b.classList.remove('bounce'); void b.offsetWidth; b.classList.add('bounce'); sfx.boing(); }
-    }
-  } else {
-    e.stopPropagation();
-    if (g.dy < -50 || v < -.4) closeApp();
-    else { appEl.style.transition = 'transform .25s'; appEl.style.transform = ''; appEl.style.borderRadius = ''; setTimeout(() => { appEl.style.transition = ''; }, 260); }
+  if (state !== 'lock') return;
+  if (g.dy < -display.clientHeight * .18 || (v < -.5 && g.dy < -40)) unlock();
+  else {
+    lock.style.transition = 'transform .3s, opacity .3s'; lock.style.transform = ''; lock.style.opacity = '';
+    const b = e.target.closest && e.target.closest('[data-bounce]');
+    if (b && Math.abs(g.dy) < 10) { b.classList.remove('bounce'); void b.offsetWidth; b.classList.add('bounce'); sfx.boing(); }
   }
 }
 phone.addEventListener('pointerup', e => { gestEnd(e); goFullscreen(); }, true);
 phone.addEventListener('pointercancel', gestEnd, true);
+
+/* ホームボタン：アプリ→ホーム、ロック→解除、ホーム→1ページ目へ */
+const homeBtn = $('#homeBtn');
+homeBtn.addEventListener('pointerdown', e => {
+  e.stopPropagation(); activity(); ac();
+  homeBtn.classList.add('on'); setTimeout(() => homeBtn.classList.remove('on'), 140);
+  buzz(12);
+  if (document.querySelector('.overlay.show')) return;
+  if (state === 'app') closeApp();
+  else if (state === 'lock') unlock();
+  else if (state === 'home') { if (homePager.index !== 0) { sfx.swish(); homePager.set(0); } else { sfx.tap(); home.animate([{ transform: 'scale(1)' }, { transform: 'scale(.97)' }, { transform: 'scale(1)' }], { duration: 250 }); } }
+});
+homeBtn.addEventListener('pointerup', () => goFullscreen());
+// 「さわらない余白」の高さ（mm → CSS px。iPhoneは約 6.4px/mm）
+function applyDead() {
+  const mm = settings.deadMm, px = Math.round(mm * 6.4);
+  document.documentElement.style.setProperty('--dead', `max(${px}px, env(safe-area-inset-bottom, 0px))`);
+  const v = $('#deadVal'); if (v) v.textContent = `${(mm / 10).toFixed(1)} cm`;
+}
+applyDead();
 
 /* ---------------- 各アプリ ---------------- */
 function bounceEl(el) { el.classList.remove('bounce'); void el.offsetWidth; el.classList.add('bounce'); }
@@ -415,8 +426,8 @@ function bubblesApp(el) {
     const t = document.elementFromPoint(e.clientX, e.clientY);
     if (t && t.classList.contains('bubble') && e.buttons !== 0) popB(t);
   });
-  const iv = setInterval(() => { if (alive) spawn(rand(40, innerWidth - 40), innerHeight + 40, rand(60, 130)); }, 900);
-  for (let i = 0; i < 6; i++) spawn(rand(40, innerWidth - 40), rand(innerHeight * .4, innerHeight), rand(60, 130));
+  const iv = setInterval(() => { if (alive) spawn(rand(40, el.clientWidth - 40), el.clientHeight + 40, rand(60, 130)); }, 900);
+  for (let i = 0; i < 6; i++) spawn(rand(40, el.clientWidth - 40), rand(el.clientHeight * .4, el.clientHeight), rand(60, 130));
   return () => { alive = false; clearInterval(iv); };
 }
 
@@ -458,7 +469,7 @@ function makeCanvas(el) {
   const o = { cv, g, W: 0, H: 0 };
   const rs = () => {
     const dpr = Math.min(2, devicePixelRatio || 1);
-    o.W = innerWidth; o.H = innerHeight; cv.width = o.W * dpr; cv.height = o.H * dpr;
+    o.W = el.clientWidth || innerWidth; o.H = el.clientHeight || innerHeight; cv.width = o.W * dpr; cv.height = o.H * dpr;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); if (o.onResize) o.onResize();
   };
   rs(); window.addEventListener('resize', rs);
@@ -570,7 +581,7 @@ function colorsApp(el) {
   w.addEventListener('pointerdown', e => {
     i = (i + 1) % COLORS.length;
     const col = COLORS[i][1];
-    const R = Math.hypot(Math.max(e.clientX, innerWidth - e.clientX), Math.max(e.clientY, innerHeight - e.clientY));
+    const R = Math.hypot(Math.max(e.clientX, w.clientWidth - e.clientX), Math.max(e.clientY, w.clientHeight - e.clientY));
     const rp = h('div', 'ripple'); rp.style.cssText = `left:${e.clientX - R}px;top:${e.clientY - R}px;width:${R * 2}px;height:${R * 2}px;background:${col}`;
     w.insertBefore(rp, w.firstChild);
     rp.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 450, easing: 'ease-out' }).onfinish = () => { w.style.background = col; rp.remove(); };
@@ -721,9 +732,12 @@ $('#gateCancel').addEventListener('click', closeGate);
 
 function openMenu() {
   menu.querySelectorAll('[data-set]').forEach(i => { i.checked = !!settings[i.dataset.set]; });
+  deadRange.value = settings.deadMm; applyDead();
   menu.classList.add('show');
 }
 menu.querySelectorAll('[data-set]').forEach(i => i.addEventListener('change', () => { settings[i.dataset.set] = i.checked; saveSettings(); }));
+const deadRange = $('#deadRange');
+deadRange.addEventListener('input', () => { settings.deadMm = +deadRange.value; applyDead(); saveSettings(); });
 $('#menuBack').addEventListener('click', () => { menu.classList.remove('show'); goFullscreen(); });
 $('#menuFs').addEventListener('click', () => goFullscreen(true));
 $('#menuExit').addEventListener('click', () => {

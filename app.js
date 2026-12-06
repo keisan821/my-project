@@ -99,7 +99,7 @@ function speak(text, { gender = 'f', pitch = 1.05, rate = .95 } = {}) {
 }
 /* ---------------- パパ・ママの録音ボイス ----------------
    録音はこの端末の IndexedDB にだけ保存（ネットには送らない） */
-const SPEAKERS = { mama: 'ママ', papa: 'パパ' };
+const SPEAKERS = { mama: 'ママ', papa: 'パパ', baaba: 'ばあば' };
 const PHRASES = [
   { id: 'greet', text: s => `もしもし、${SPEAKERS[s]}だよ`, use: 'でんわ：でたとき' },
   { id: 'genki', text: () => 'げんき？', use: 'でんわ' },
@@ -739,7 +739,7 @@ function musicApp(el) {
 function phoneApp(el) {
   // [絵文字, 名前, 性別, 声の高さ, 話す速さ]
   const CALLERS = [
-    ['🐻', 'くまさん', 'm', .95, .95], ['🐰', 'うさぎさん', 'f', 1.15, 1], ['👵', 'ばあば', 'f', 1, .85], ['👴', 'じいじ', 'm', .95, .85],
+    ['🐻', 'くまさん', 'm', .95, .95], ['🐰', 'うさぎさん', 'f', 1.15, 1], ['👵', 'ばあば', 'f', 1, .85, 'baaba'], ['👴', 'じいじ', 'm', .95, .85],
     ['👩', 'ママ', 'f', 1.05, .95, 'mama'], ['👨', 'パパ', 'm', 1, .95, 'papa'], ['🐼', 'パンダさん', 'f', 1.1, .95], ['🐶', 'わんちゃん', 'm', 1.05, 1],
   ];
   const TALK = ['もしもし', 'げんきかな？', 'なにしてるの？', 'いっしょに あそぼうね', 'だいすきだよ', 'おーい！', 'いいこだね', 'あはは、たのしいね', 'ごはん たべた？', 'ばいばーい'];
@@ -751,7 +751,7 @@ function phoneApp(el) {
   const btn = (cls, ic, label) => `<div class="cbtn" data-b="${label}"><div class="c ${cls}"><span>${ic}</span></div>${label}</div>`;
   const ringing = () => {
     stopAll();
-    // 録音があるパパ・ママは、2回に1回くらいかけてくる
+    // 録音がある家族（ママ・パパ・ばあば）は、2回に1回くらいかけてくる
     const rec = CALLERS.filter(c => c[5] && speakersWith(['greet', 'bye', ...TALK_IDS]).includes(c[5]));
     caller = rec.length && Math.random() < .55 ? pick(rec) : pick(CALLERS);
     w.innerHTML = `<div class="avatar">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub">携帯電話</div>

@@ -86,7 +86,7 @@
         <div class="vrow"><span>👩 女性の声</span><select id="voiceF"></select><button class="btn sm" id="testF">▶</button></div>
         <div class="vrow"><span>👨 男性の声</span><select id="voiceM"></select><button class="btn sm" id="testM">▶</button></div>
         <p class="note-s" id="voiceInfo"></p>
-        <p class="note-s">★が多いほど自然な声です。iPhoneは <b>設定 → アクセシビリティ → 読み上げコンテンツ → 声 → 日本語</b> で「Kyoko（拡張）」「Otoya（拡張）」などをダウンロードすると、ぐっと自然になります（ダウンロード後にアプリを開き直してください）。</p>
+        <p class="note-s">★が多いほど自然な声です。iPhoneは <b>設定 → アクセシビリティ → リーダーと読み上げ（古いiOSは「読み上げコンテンツ」）→ 声 → 日本語</b> で「Kyoko（拡張）」「Otoya（拡張）」などをダウンロードすると、ぐっと自然になります（ダウンロード後にアプリを開き直してください）。</p>
       </div>
       <label class="row"><span>📳 バイブ（Androidのみ）</span><input type="checkbox" data-set="vibe"></label>
       <label class="row"><span>⛶ 自動で全画面にする</span><input type="checkbox" data-set="fullscreen"></label>
@@ -114,7 +114,7 @@
           <p>ブラウザの「共有 → ホーム画面に追加」（Androidは「︙ → ホーム画面に追加」）で、アドレスバーのない全画面アプリとして起動できます。</p>
         </div>
       </details>
-      <button class="btn" id="menuRec">🎙️ パパ・ママの声を録音する</button>
+      <button class="btn" id="menuRec">🎙️ 家族の声を録音する</button>
       <button class="btn" id="menuFs">⛶ 全画面にする</button>
       <button class="btn primary" id="menuBack">▶ あそびにもどる</button>
       <button class="btn danger" id="menuExit">🚪 おわる</button>
@@ -124,8 +124,8 @@
   <!-- パパ・ママの声の録音 -->
   <div id="rec" class="overlay">
     <div class="card scroll">
-      <div class="card-title">🎙️ パパ・ママの声</div>
-      <div class="seg"><button data-spk="mama">👩 ママ</button><button data-spk="papa">👨 パパ</button></div>
+      <div class="card-title">🎙️ 家族の声</div>
+      <div class="seg"><button data-spk="mama">👩 ママ</button><button data-spk="papa">👨 パパ</button><button data-spk="baaba">👵 ばあば</button></div>
       <p class="card-sub">● で録音スタート、話しおわったら ■。<br>でんわ・いないいないばあで、録音した声がながれます。</p>
       <p class="rec-note">🔒 録音はこのiPhoneの中だけに保存され、インターネットには送られません。<br>⚠️ かならず<b>ホーム画面のアプリ</b>で録音してください（Safariで録音した声はアプリには入りません）。</p>
       <div id="recCount" class="rec-count"></div>

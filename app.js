@@ -25,8 +25,18 @@ function ac() {
     const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     S.noise = buf;
   }
-  if (S.ctx.state === 'suspended') S.ctx.resume();
+  // iOSはマイク使用後などに 'interrupted' になることがあるので running 以外は全部起こす
+  if (S.ctx.state !== 'running' && S.ctx.state !== 'closed') { const r = S.ctx.resume(); if (r && r.catch) r.catch(() => { }); }
   return S.ctx;
+}
+// iOS 17+：音の扱いを「再生専用」に（マイク使用後に音が小さく/出なくなるのを防ぐ。消音スイッチ中でも鳴る）
+function setAudioSession(t) { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) { } }
+setAudioSession('playback');
+// 録音のあとはオーディオを作り直す（録音で作った声のデータはそのまま使える）
+function resetAudio() {
+  stopClip();
+  if (S.ctx) { try { S.ctx.close(); } catch (e) { } }
+  S.ctx = null; setAudioSession('playback'); ac();
 }
 function tone(f, d = .25, type = 'sine', v = .25, when = 0, slideTo) {
   if (!settings.sound) return;
@@ -99,7 +109,7 @@ function speak(text, { gender = 'f', pitch = 1.05, rate = .95 } = {}) {
 }
 /* ---------------- パパ・ママの録音ボイス ----------------
    録音はこの端末の IndexedDB にだけ保存（ネットには送らない） */
-const SPEAKERS = { mama: 'ママ', papa: 'パパ', baaba: 'ばあば' };
+const SPEAKERS = { mama: 'ママ', papa: 'パパ', baaba: 'ばあば', jiiji: 'じいじ' };
 const PHRASES = [
   { id: 'greet', text: s => `もしもし、${SPEAKERS[s]}だよ`, use: 'でんわ：でたとき' },
   { id: 'genki', text: () => 'げんき？', use: 'でんわ' },
@@ -204,7 +214,7 @@ async function keepAwake() {
   if (exiting || wakeLock || !('wakeLock' in navigator)) return;
   try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch (e) { }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); if (S.ctx) ac(); } });
 const armBackTrap = () => { try { history.pushState({ bs: Date.now() }, '', location.href); } catch (e) { } };
 window.addEventListener('popstate', () => {
   if (exiting) return;
@@ -739,7 +749,7 @@ function musicApp(el) {
 function phoneApp(el) {
   // [絵文字, 名前, 性別, 声の高さ, 話す速さ]
   const CALLERS = [
-    ['🐻', 'くまさん', 'm', .95, .95], ['🐰', 'うさぎさん', 'f', 1.15, 1], ['👵', 'ばあば', 'f', 1, .85, 'baaba'], ['👴', 'じいじ', 'm', .95, .85],
+    ['🐻', 'くまさん', 'm', .95, .95], ['🐰', 'うさぎさん', 'f', 1.15, 1], ['👵', 'ばあば', 'f', 1, .85, 'baaba'], ['👴', 'じいじ', 'm', .95, .85, 'jiiji'],
     ['👩', 'ママ', 'f', 1.05, .95, 'mama'], ['👨', 'パパ', 'm', 1, .95, 'papa'], ['🐼', 'パンダさん', 'f', 1.1, .95], ['🐶', 'わんちゃん', 'm', 1.05, 1],
   ];
   const TALK = ['もしもし', 'げんきかな？', 'なにしてるの？', 'いっしょに あそぼうね', 'だいすきだよ', 'おーい！', 'いいこだね', 'あはは、たのしいね', 'ごはん たべた？', 'ばいばーい'];
@@ -751,7 +761,7 @@ function phoneApp(el) {
   const btn = (cls, ic, label) => `<div class="cbtn" data-b="${label}"><div class="c ${cls}"><span>${ic}</span></div>${label}</div>`;
   const ringing = () => {
     stopAll();
-    // 録音がある家族（ママ・パパ・ばあば）は、2回に1回くらいかけてくる
+    // 録音がある家族（ママ・パパ・ばあば・じいじ）は、2回に1回くらいかけてくる
     const rec = CALLERS.filter(c => c[5] && speakersWith(['greet', 'bye', ...TALK_IDS]).includes(c[5]));
     caller = rec.length && Math.random() < .55 ? pick(rec) : pick(CALLERS);
     w.innerHTML = `<div class="avatar">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub">携帯電話</div>
@@ -900,8 +910,8 @@ async function startRec(key) {
   if (mr) stopRec();
   if (!navigator.mediaDevices || !window.MediaRecorder) { recMsg('この端末・ブラウザでは録音できません。iPhoneのホーム画面に追加したアプリから開いてください。'); return; }
   try {
-    if (!micStream) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-  } catch (e) { recMsg('マイクが使えません。iPhoneの「設定 → プライバシー → マイク」や、表示された確認で「許可」を選んでください。'); return; }
+    if (!micStream) { setAudioSession('play-and-record'); micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  } catch (e) { setAudioSession('playback'); recMsg('マイクが使えません。iPhoneの「設定 → プライバシー → マイク」や、表示された確認で「許可」を選んでください。'); return; }
   const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/aac'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m));
   const chunks = [];
   let rec;
@@ -928,7 +938,7 @@ async function startRec(key) {
   rec.start(); recTimer = setTimeout(stopRec, MAX_REC); renderRec();
 }
 function stopRec() { clearTimeout(recTimer); if (mr && mr.state !== 'inactive') mr.stop(); }
-function closeMic() { stopRec(); if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
+function closeMic() { stopRec(); if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } setTimeout(resetAudio, 300); }
 recOv.querySelectorAll('[data-spk]').forEach(b => b.addEventListener('click', () => { stopRec(); recSpk = b.dataset.spk; recMsg(''); renderRec(); }));
 $('#menuRec').addEventListener('click', () => { ac(); menu.classList.remove('show'); recOv.classList.add('show'); recMsg(''); renderRec(); });
 $('#recClose').addEventListener('click', () => { closeMic(); recOv.classList.remove('show'); openMenu(); });

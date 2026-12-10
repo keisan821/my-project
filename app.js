@@ -14,8 +14,23 @@ const settings = Object.assign(
 const saveSettings = () => localStorage.setItem('bs-settings', JSON.stringify(settings));
 
 /* ---------------- サウンド ---------------- */
-const S = { ctx: null, master: null, noise: null };
+const S = { ctx: null, master: null, noise: null, lastT: -1, lastWall: 0 };
+let clipSrc = null;
+function dropCtx() {
+  if (clipSrc) { try { clipSrc.stop(); } catch (e) { } clipSrc = null; }
+  if (S.ctx) { try { S.ctx.close(); } catch (e) { } }
+  S.ctx = null; S.lastT = -1;
+}
 function ac() {
+  // iOS：裏に回して戻ると、'running' なのに時間が止まって無音になることがある → 作り直す
+  if (S.ctx) {
+    const st = S.ctx.state, now = performance.now();
+    if (st === 'interrupted' || st === 'closed') dropCtx();
+    else if (st === 'running') {
+      if (S.ctx.currentTime === S.lastT && now - S.lastWall > 400) dropCtx();
+      else if (S.ctx.currentTime !== S.lastT) { S.lastT = S.ctx.currentTime; S.lastWall = now; }
+    }
+  }
   if (!S.ctx) {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
@@ -23,7 +38,8 @@ function ac() {
     S.master = S.ctx.createGain(); S.master.gain.value = 0.7; S.master.connect(S.ctx.destination);
     const len = S.ctx.sampleRate; const buf = S.ctx.createBuffer(1, len, S.ctx.sampleRate);
     const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    S.noise = buf;
+    S.noise = buf; S.lastT = -1; S.lastWall = performance.now();
+    setAudioSession('playback');
   }
   // iOSはマイク使用後などに 'interrupted' になることがあるので running 以外は全部起こす
   if (S.ctx.state !== 'running' && S.ctx.state !== 'closed') { const r = S.ctx.resume(); if (r && r.catch) r.catch(() => { }); }
@@ -33,11 +49,7 @@ function ac() {
 function setAudioSession(t) { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) { } }
 setAudioSession('playback');
 // 録音のあとはオーディオを作り直す（録音で作った声のデータはそのまま使える）
-function resetAudio() {
-  stopClip();
-  if (S.ctx) { try { S.ctx.close(); } catch (e) { } }
-  S.ctx = null; setAudioSession('playback'); ac();
-}
+function resetAudio() { dropCtx(); setAudioSession('playback'); ac(); }
 function tone(f, d = .25, type = 'sine', v = .25, when = 0, slideTo) {
   if (!settings.sound) return;
   const c = ac(); if (!c) return;
@@ -127,7 +139,6 @@ const PHRASES = [
 ];
 const TALK_IDS = ['genki', 'nani', 'suki', 'iiko', 'asobo', 'name', 'free1', 'free2', 'free3'];
 const clips = new Map();          // "mama:greet" -> { buf, start, end, gain }
-let clipSrc = null;
 const VDB = {
   db: null,
   open() {
@@ -214,7 +225,14 @@ async function keepAwake() {
   if (exiting || wakeLock || !('wakeLock' in navigator)) return;
   try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch (e) { }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); if (S.ctx) ac(); } });
+// ホームに戻る/他のアプリに切り替える → 音を閉じる。戻ってきて最初にさわった時に新しく作り直す
+function onLeave() { dropCtx(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') onLeave();
+  else { keepAwake(); setAudioSession('playback'); }
+});
+window.addEventListener('pagehide', onLeave);
+window.addEventListener('pageshow', e => { if (e.persisted) onLeave(); });
 const armBackTrap = () => { try { history.pushState({ bs: Date.now() }, '', location.href); } catch (e) { } };
 window.addEventListener('popstate', () => {
   if (exiting) return;
@@ -284,10 +302,13 @@ const APPS = {
   nums: { name: 'すうじ', icon: '🔢', bg: 'linear-gradient(140deg,#caffbf,#2a9d8f)', mount: numsApp, dark: true },
   music: { name: 'おんがく', icon: '🎵', bg: 'linear-gradient(140deg,#ff5e62,#ff9966)', mount: musicApp },
   phone: { name: 'でんわ', icon: '📞', bg: 'linear-gradient(140deg,#5cf07a,#22b14c)', mount: phoneApp, badge: 1 },
+  camera: { name: 'カメラ', icon: '📷', bg: 'linear-gradient(140deg,#e9e9ee,#9a9aa3)', mount: cameraApp },
+  aqua: { name: 'すいぞくかん', icon: '🐠', bg: 'linear-gradient(140deg,#48cae4,#023e8a)', mount: aquaApp },
+  hide: { name: 'かくれんぼ', icon: '🌳', bg: 'linear-gradient(140deg,#b5e48c,#2d6a4f)', mount: hideApp },
 };
 const PAGES = [
   ['animals', 'cars', 'food', 'piano', 'bubbles', 'fireworks', 'draw', 'peek'],
-  ['colors', 'nums', 'music', 'phone', 'animals', 'bubbles', 'fireworks', 'piano'],
+  ['camera', 'aqua', 'hide', 'phone', 'colors', 'nums', 'music', 'fireworks'],
 ];
 const DOCK = ['phone', 'bubbles', 'piano', 'draw'];
 
@@ -745,6 +766,193 @@ function musicApp(el) {
   });
 }
 
+// カメラ（写真は保存も送信もしない。アプリを閉じると消える）
+function cameraApp(el) {
+  const w = h('div', 'cam'); el.appendChild(w);
+  w.innerHTML = `<div class="cam-view"><video playsinline muted autoplay></video><div class="cam-fake"></div><div class="cam-fx"></div><div class="cam-label"></div></div>
+    <div class="cam-top"><span>⚡</span><span class="cam-live">LIVE</span><span>◎</span></div>
+    <div class="cam-bottom"><div class="cam-modes"><span>ビデオ</span><b>しゃしん</b><span>ポートレート</span></div>
+      <div class="cam-ctrl"><div class="cam-thumb"></div><div class="cam-shutter"><i></i></div><div class="cam-flip">🔄</div></div></div>
+    <div class="cam-flash"></div><div class="cam-gallery"></div>`;
+  const view = $('.cam-view', w), video = $('video', w), fake = $('.cam-fake', w), fx = $('.cam-fx', w), label = $('.cam-label', w);
+  const thumb = $('.cam-thumb', w), flash = $('.cam-flash', w), gallery = $('.cam-gallery', w);
+  const FILTERS = [['ふつう', 'none'], ['あざやか', 'saturate(1.9) contrast(1.1)'], ['セピア', 'sepia(.85)'], ['モノクロ', 'grayscale(1) contrast(1.2)'], ['ふしぎ', 'hue-rotate(150deg) saturate(1.6)'], ['ピンク', 'sepia(.3) hue-rotate(-40deg) saturate(2)']];
+  let fi = 0, stream = null, facing = 'user', alive = true, labelT;
+  const photos = [];
+  const STICK = ['💖', '⭐', '🌸', '🎀', '✨', '🫧', '🌈', '🐥'];
+  // カメラが使えない時は、動物がのぞきこむ「ニセのカメラ映像」
+  const showFake = () => {
+    fake.style.display = 'block'; video.style.display = 'none';
+    fake.innerHTML = ['🐶', '🐱', '🐰', '🐻', '🐼', '🐸'].map((e, i) => `<span style="left:${8 + (i % 3) * 30}%;top:${18 + Math.floor(i / 3) * 34}%;animation-delay:${i * .4}s">${e}</span>`).join('');
+  };
+  const start = async () => {
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { showFake(); return; }
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+      if (!alive) { st.getTracks().forEach(t => t.stop()); return; }
+      stream = st; video.srcObject = st; video.style.display = 'block'; fake.style.display = 'none';
+      video.classList.toggle('mirror', facing === 'user');
+      video.play().catch(() => { });
+    } catch (e) { showFake(); }
+  };
+  const applyFilter = () => { const f = FILTERS[fi][1]; video.style.filter = f; fake.style.filter = f; };
+  const sticker = (x, y) => {
+    const r = view.getBoundingClientRect();
+    const s2 = h('div', 'cam-stick', pick(STICK)); s2.style.left = (x - r.left - 24) + 'px'; s2.style.top = (y - r.top - 24) + 'px'; fx.appendChild(s2);
+    s2.animate([{ transform: 'scale(.3)', opacity: 1 }, { transform: `translate(${rand(-50, 50)}px,-110px) scale(1.5) rotate(${rand(-40, 40)}deg)`, opacity: 0 }], { duration: 1100, easing: 'ease-out' }).onfinish = () => s2.remove();
+  };
+  view.addEventListener('pointerdown', e => {
+    fi = (fi + 1) % FILTERS.length; applyFilter(); sticker(e.clientX, e.clientY);
+    tone(midi(pick([72, 76, 79, 84])), .25, 'sine', .15); buzz(8);
+    label.textContent = FILTERS[fi][0]; label.style.opacity = '1'; clearTimeout(labelT); labelT = setTimeout(() => { label.style.opacity = '0'; }, 900);
+  });
+  const shoot = () => {
+    noise(.08, .5, 6000); noise(.06, .4, 4000, .09); buzz(25);
+    flash.animate([{ opacity: .95 }, { opacity: 0 }], { duration: 350 });
+    const r = view.getBoundingClientRect(), cv = document.createElement('canvas');
+    const W = 240, H = Math.round(240 * r.height / r.width); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    try {
+      if (stream && video.videoWidth) {
+        const vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(W / vw, H / vh);
+        g.filter = FILTERS[fi][1];
+        if (facing === 'user') { g.translate(W, 0); g.scale(-1, 1); }
+        g.drawImage(video, (W - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
+      } else {
+        g.fillStyle = `hsl(${rand(0, 360)},70%,75%)`; g.fillRect(0, 0, W, H);
+        g.font = `${W * .5}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(pick(['🐶', '🐱', '🐰', '🐻', '🐼']), W / 2, H / 2);
+      }
+      const url = cv.toDataURL('image/jpeg', .75);
+      photos.unshift(url); if (photos.length > 24) photos.pop();
+      thumb.style.backgroundImage = `url(${url})`; bounceEl(thumb);
+    } catch (e) { /* 撮影できなくても音とフラッシュだけ */ }
+  };
+  $('.cam-shutter', w).addEventListener('pointerdown', e => { e.stopPropagation(); const b = e.currentTarget; b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 150); shoot(); });
+  $('.cam-flip', w).addEventListener('pointerdown', e => { e.stopPropagation(); bounceEl(e.currentTarget); sfx.swish(); facing = facing === 'user' ? 'environment' : 'user'; start(); });
+  thumb.addEventListener('pointerdown', e => {
+    e.stopPropagation(); if (!photos.length) { sfx.boing(); return; }
+    gallery.innerHTML = photos.map(u => `<div style="background-image:url(${u})"></div>`).join(''); gallery.classList.add('show'); sfx.open();
+  });
+  gallery.addEventListener('pointerdown', e => {
+    e.stopPropagation(); const t = e.target.closest('div[style]');
+    if (t) { bounceEl(t); tone(midi(pick([74, 77, 81])), .2, 'sine', .15); } else { gallery.classList.remove('show'); sfx.close(); }
+  });
+  start();
+  return () => { alive = false; clearTimeout(labelT); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+}
+
+// すいぞくかん
+function aquaApp(el) {
+  const w = h('div', 'aqua'); el.appendChild(w);
+  w.innerHTML = '<div class="aqua-rays"></div><div class="aqua-sand"></div>';
+  const W = () => w.clientWidth, H = () => w.clientHeight;
+  // 海そう・貝
+  const decor = ['🌿', '🌿', '🐚', '🌿', '🪸', '🌿'];
+  decor.forEach((e, i) => { const d = h('div', 'weed', emojiOk(e) ? e : '🌿'); d.style.left = (4 + i * 16.5) + '%'; d.style.animationDelay = (i * .7) + 's'; d.style.fontSize = (e === '🐚' ? 34 : rand(48, 70)) + 'px'; w.appendChild(d); });
+  const KINDS = [['🐠', 1], ['🐟', 1], ['🐡', 1], ['🐠', 1], ['🐟', 1], ['🐳', 1], ['🐙', 0], ['🐢', 1], ['🦑', 0]];
+  const fish = KINDS.map(([e, flip]) => {
+    const el2 = h('div', 'fish', e); w.appendChild(el2);
+    const size = e === '🐳' ? 84 : rand(44, 68); el2.style.fontSize = size + 'px';
+    return { el: el2, e, flip, size, x: rand(20, W() - 80), y: rand(60, H() - 160), vx: rand(.6, 1.4) * (Math.random() < .5 ? -1 : 1), vy: 0, ph: rand(0, 6), spin: 0 };
+  });
+  const crab = { el: h('div', 'fish', '🦀'), x: W() / 2, dir: 1 }; crab.el.style.fontSize = '46px'; w.appendChild(crab.el);
+  const foods = []; let finger = null, raf, alive = true, lastBub = 0;
+  const bubble = (x, y, s = rand(8, 18)) => {
+    const b = h('div', 'abub'); b.style.cssText = `left:${x}px;top:${y}px;width:${s}px;height:${s}px`; w.appendChild(b);
+    b.animate([{ transform: 'translate(0,0)', opacity: .9 }, { transform: `translate(${rand(-20, 20)}px,${-y - 30}px)`, opacity: .6 }], { duration: rand(2500, 4500), easing: 'ease-in' }).onfinish = () => b.remove();
+  };
+  w.addEventListener('pointerdown', e => {
+    const r = w.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const hit = fish.find(f => Math.hypot(f.x + f.size / 2 - x, f.y + f.size / 2 - y) < f.size * .7);
+    if (hit) { hit.spin = 1; tone(midi(pick([76, 79, 83, 86])), .3, 'sine', .2, 0, 1600); buzz(15); for (let i = 0; i < 4; i++) bubble(x + rand(-15, 15), y, rand(8, 14)); return; }
+    finger = { id: e.pointerId, x, y };
+    for (let i = 0; i < 4; i++) { const fd = h('div', 'food'); w.appendChild(fd); foods.push({ el: fd, x: x + rand(-25, 25), y: y + rand(-10, 10), t: 0 }); }
+    tone(rand(500, 700), .1, 'triangle', .12); buzz(8);
+  });
+  w.addEventListener('pointermove', e => { if (finger && e.pointerId === finger.id) { const r = w.getBoundingClientRect(); finger.x = e.clientX - r.left; finger.y = e.clientY - r.top; } });
+  const up = e => { if (finger && e.pointerId === finger.id) finger = null; };
+  w.addEventListener('pointerup', up); w.addEventListener('pointercancel', up);
+  const loop = t => {
+    if (!alive) return;
+    const ww = W(), hh = H(), floor = hh - 70;
+    for (let i = foods.length - 1; i >= 0; i--) {
+      const f = foods[i]; f.t++; if (f.y < floor) f.y += .7; f.x += Math.sin(f.t / 20) * .3;
+      f.el.style.transform = `translate(${f.x}px,${f.y}px)`;
+      if (f.t > 900) { f.el.remove(); foods.splice(i, 1); }
+    }
+    fish.forEach((f, k) => {
+      const cx = f.x + f.size / 2, cy = f.y + f.size / 2;
+      let tx = null, ty = null;
+      if (foods.length) { let best = null, bd = 1e9; foods.forEach(fd => { const d = Math.hypot(fd.x - cx, fd.y - cy); if (d < bd) { bd = d; best = fd; } }); if (bd < 320) { tx = best.x; ty = best.y; if (bd < f.size * .4) { best.el.remove(); foods.splice(foods.indexOf(best), 1); f.spin = .5; tone(midi(pick([84, 88])), .08, 'sine', .15); } } }
+      if (tx === null && finger) { tx = finger.x + Math.cos(k) * 40; ty = finger.y + Math.sin(k) * 30; }
+      if (tx !== null) { f.vx += Math.sign(tx - cx) * .08; f.vy += Math.sign(ty - cy) * .06; }
+      else { f.vx += rand(-.03, .03); f.vy += (Math.sin(t / 900 + f.ph) * .02); if (Math.abs(f.vx) < .4) f.vx += Math.sign(f.vx || 1) * .05; }
+      const max = tx !== null ? 3.2 : 1.6;
+      f.vx = Math.max(-max, Math.min(max, f.vx)); f.vy = Math.max(-max * .6, Math.min(max * .6, f.vy)) * .97;
+      f.x += f.vx; f.y += f.vy;
+      if (f.x < -10) { f.x = -10; f.vx = Math.abs(f.vx); } if (f.x > ww - f.size + 10) { f.x = ww - f.size + 10; f.vx = -Math.abs(f.vx); }
+      if (f.y < 50) { f.y = 50; f.vy = Math.abs(f.vy); } if (f.y > floor - f.size) { f.y = floor - f.size; f.vy = -Math.abs(f.vy); }
+      const bob = Math.sin(t / 300 + f.ph) * 4;
+      if (f.spin > 0) f.spin -= .02;
+      const sx = f.flip && f.vx > 0 ? -1 : 1, rot = f.spin > 0 ? (1 - f.spin) * 720 : 0, sc = f.spin > 0 ? 1.25 : 1;
+      f.el.style.transform = `translate(${f.x}px,${f.y + bob}px) rotate(${rot}deg) scale(${sx * sc},${sc})`;
+    });
+    crab.x += crab.dir * .5; if (crab.x < 0 || crab.x > ww - 50) crab.dir *= -1;
+    crab.el.style.transform = `translate(${crab.x}px,${hh - 62 + Math.abs(Math.sin(t / 150)) * -4}px)`;
+    if (t - lastBub > 700) { lastBub = t; bubble(rand(10, ww - 20), hh - 40); }
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  return () => { alive = false; cancelAnimationFrame(raf); };
+}
+
+// かくれんぼ
+function hideApp(el) {
+  const w = h('div', 'hide'); el.appendChild(w);
+  const SPOTS = ['🌳', '🌲', '📦', '🌷', '🌻', '🎁', '🏠', '🌵', '🍄'];
+  let alive = true, timers = [];
+  const T = (f, ms) => timers.push(setTimeout(() => { if (alive) f(); }, ms));
+  const round = () => {
+    const spots = [...SPOTS].sort(() => Math.random() - .5).slice(0, 6);
+    const who = [...ANIMALS].sort(() => Math.random() - .5).slice(0, 3);
+    const idx = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - .5).slice(0, 3);
+    let found = 0;
+    w.innerHTML = `<div class="hide-title">だれが かくれてるかな？</div><div class="hide-found">${who.map(() => '<i>❔</i>').join('')}</div><div class="hide-grid"></div>`;
+    const grid = $('.hide-grid', w), title = $('.hide-title', w), marks = w.querySelectorAll('.hide-found i');
+    spots.forEach((s2, i) => {
+      const k = idx.indexOf(i), a = k >= 0 ? who[k] : null;
+      const sp = h('div', 'spot'); sp.innerHTML = `<div class="who">${a ? a[0] : ''}</div><div class="cover">${s2}</div>`;
+      sp.addEventListener('pointerdown', () => {
+        if (sp.classList.contains('open')) { if (a) { bounceEl($('.who', sp)); sfx.boing(); speak(a[2]); } return; }
+        if (a) {
+          sp.classList.add('open'); bounceEl($('.who', sp)); sfx.giggle(); buzz([20, 40, 20]);
+          speak(`${a[2]}！ ${a[1]}、みーつけた！`);
+          marks[found].textContent = a[0]; bounceEl(marks[found]); found++;
+          if (found === who.length) {
+            T(() => { title.textContent = 'ぜんぶ みつけた！🎉'; sfx.chime(); speak('ぜんぶ みつけた！ すごいね！'); confetti(); }, 1200);
+            T(round, 4200);
+          }
+        } else {
+          const c = $('.cover', sp); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+          tone(220, .25, 'triangle', .2, 0, 160); buzz(10);
+          title.textContent = 'いないね…'; T(() => { if (title.textContent === 'いないね…') title.textContent = 'だれが かくれてるかな？'; }, 1000);
+        }
+      });
+      grid.appendChild(sp);
+    });
+    T(() => speak('だれが かくれてるかな？'), 400);
+  };
+  const confetti = () => {
+    for (let i = 0; i < 30; i++) {
+      const c = h('div', 'conf', pick(['🎉', '⭐', '💖', '🎈', '✨'])); c.style.left = rand(0, 95) + '%'; w.appendChild(c);
+      c.animate([{ transform: 'translateY(-60px) rotate(0)' }, { transform: `translateY(${w.clientHeight + 60}px) rotate(${rand(-360, 360)}deg)` }], { duration: rand(1800, 3000), delay: rand(0, 600), easing: 'ease-in' }).onfinish = () => c.remove();
+    }
+  };
+  round();
+  return () => { alive = false; timers.forEach(clearTimeout); };
+}
+
 // でんわ
 function phoneApp(el) {
   // [絵文字, 名前, 性別, 声の高さ, 話す速さ]
@@ -760,7 +968,7 @@ function phoneApp(el) {
   const stopAll = () => { timers.forEach(clearTimeout); timers = []; clearInterval(ring); clearInterval(talkIv); clearInterval(secIv); ring = talkIv = secIv = null; stopClip(); if (navigator.vibrate) try { navigator.vibrate(0); } catch (e) { } };
   const btn = (cls, ic, label) => `<div class="cbtn" data-b="${label}"><div class="c ${cls}"><span>${ic}</span></div>${label}</div>`;
   const ringing = () => {
-    stopAll();
+    stopAll(); w.classList.remove('dialing');
     // 録音がある家族（ママ・パパ・ばあば・じいじ）は、2回に1回くらいかけてくる
     const rec = CALLERS.filter(c => c[5] && speakersWith(['greet', 'bye', ...TALK_IDS]).includes(c[5]));
     caller = rec.length && Math.random() < .55 ? pick(rec) : pick(CALLERS);
@@ -770,7 +978,7 @@ function phoneApp(el) {
     ringOnce(); ring = setInterval(ringOnce, 1800);
   };
   const talking = () => {
-    stopAll(); sec = 0;
+    stopAll(); sec = 0; w.classList.remove('dialing');
     w.innerHTML = `<div class="avatar talk">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub" id="ctime">00:00</div>
       <div class="grid6">${btn('gray', '🔇', '消音')}${btn('gray', '⌨️', 'キーパッド')}${btn('gray', '🔊', 'スピーカー')}${btn('gray', '➕', '追加')}${btn('gray', '📹', 'ビデオ')}${btn('gray', '👤', '連絡先')}</div>
       <div class="call-btns" style="margin-top:0;justify-content:center">${btn('red', '📞', '終了')}</div>`;
@@ -789,7 +997,7 @@ function phoneApp(el) {
   };
   const keypad = () => {
     const grid = w.querySelector('.grid6'); if (!grid) return;
-    grid.className = 'dial';
+    grid.className = 'dial'; w.classList.add('dialing');
     grid.innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map(k => `<div class="cbtn" data-k="${k}"><div class="c gray">${k}</div></div>`).join('');
   };
   const ended = () => {

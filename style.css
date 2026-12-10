@@ -170,24 +170,27 @@ button { font: inherit; color: inherit; border: 0; background: none; }
 }
 
 /* でんわ */
-.call { position: absolute; inset: 0; background: linear-gradient(170deg, #4b5d73, #1c2533); display: flex; flex-direction: column; align-items: center; padding: calc(var(--sat) + 70px) 0 calc(var(--sab) + 50px); }
-.call-name { font-size: 34px; font-weight: 500; margin-top: 16px; }
-.call-sub { font-size: 17px; opacity: .75; margin-top: 4px; }
-.avatar { width: min(44vw, 190px); height: min(44vw, 190px); border-radius: 50%; background: rgba(255,255,255,.2); display: grid; place-items: center; font-size: min(28vw, 120px); }
+.call { position: absolute; inset: 0; background: linear-gradient(170deg, #4b5d73, #1c2533); display: flex; flex-direction: column; align-items: center; padding: calc(var(--sat) + 40px) 0 14px; container-type: size; }
+/* 画面の高さ（cqh）に合わせて縮む：小さいiPhoneでも「終了」ボタンが隠れない */
+.call-name { font-size: min(34px, 6cqh); font-weight: 500; margin-top: 1.5cqh; }
+.call-sub { font-size: min(17px, 3.4cqh); opacity: .75; margin-top: .5cqh; }
+.avatar { width: min(44vw, 190px, 20cqh); height: min(44vw, 190px, 20cqh); border-radius: 50%; background: rgba(255,255,255,.2); display: grid; place-items: center; font-size: min(28vw, 120px, 13cqh); flex-shrink: 0; }
 .avatar.talk { animation: talk .5s ease-in-out infinite alternate; }
 @keyframes talk { to { transform: scale(1.06); } }
 .call-btns { margin-top: auto; display: flex; justify-content: space-around; width: 100%; }
-.cbtn { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 14px; }
-.cbtn .c { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; }
+.cbtn { display: flex; flex-direction: column; align-items: center; gap: min(8px, 1cqh); font-size: min(14px, 2.8cqh); }
+.cbtn .c { width: min(76px, 13cqh); height: min(76px, 13cqh); border-radius: 50%; display: grid; place-items: center; font-size: min(34px, 6cqh); }
 .c.red { background: #ff3b30; } .c.green { background: #34c759; } .c.gray { background: rgba(255,255,255,.2); }
 .c.red span { display: inline-block; transform: rotate(135deg); }
 .c.green.pulse { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.12); box-shadow: 0 0 0 14px rgba(52,199,89,.25); } }
-.grid6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px 26px; margin-top: auto; margin-bottom: 30px; }
-.grid6 .c, .dial .c { width: 76px; height: 76px; font-size: 30px; }
+.grid6 { display: grid; grid-template-columns: repeat(3, 1fr); gap: min(22px, 2.5cqh) 26px; margin-top: auto; margin-bottom: min(28px, 3cqh); }
+.grid6 .c { width: min(76px, 11.5cqh); height: min(76px, 11.5cqh); font-size: min(30px, 5.5cqh); }
 .c.on { background: #fff; color: #111; }
-.dial { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 26px; margin-top: auto; margin-bottom: 26px; }
-.dial .c { flex-direction: column; font-size: 34px; font-weight: 400; }
+.dial { display: grid; grid-template-columns: repeat(3, 1fr); gap: min(14px, 1.8cqh) 26px; margin-top: auto; margin-bottom: min(20px, 2.5cqh); }
+.dial .c { width: min(72px, 11cqh); height: min(72px, 11cqh); font-size: min(32px, 5.5cqh); font-weight: 400; }
+.call.dialing .avatar { display: none; }
+.call.dialing .call-name { margin-top: 0; }
 
 /* いないいないばあ */
 .peek { position: absolute; inset: 0; background: linear-gradient(#ffe5ec, #ffc2d1); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #8a2846; }
@@ -206,12 +209,12 @@ button { font: inherit; color: inherit; border: 0; background: none; }
 .colors .big-emoji, .colors .big-name { position: relative; z-index: 1; }
 
 /* すうじ */
-.nums { position: absolute; inset: 0; background: linear-gradient(#fdf0d5, #ffe8a3); color: #333; display: flex; flex-direction: column; padding: calc(var(--sat) + 40px) 18px calc(var(--sab) + 28px); }
+.nums { position: absolute; inset: 0; background: linear-gradient(#fdf0d5, #ffe8a3); color: #333; display: flex; flex-direction: column; padding: calc(var(--sat) + 40px) 18px 16px; container-type: size; }
 .num-disp { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
-.num-big { font-size: min(24vw, 15vh); font-weight: 900; line-height: 1; }
-.num-items { font-size: min(8vw, 5vh); text-align: center; max-width: 92vw; min-height: 1.2em; }
+.num-big { font-size: min(24vw, 15cqh); font-weight: 900; line-height: 1; }
+.num-items { font-size: min(8vw, 5cqh); text-align: center; max-width: 92vw; min-height: 1.2em; }
 .num-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.nk { aspect-ratio: 1.5; max-height: 10vh; width: 100%; border-radius: 22px; display: grid; place-items: center; font-size: min(10vw, 6vh); font-weight: 800; color: #fff; box-shadow: 0 5px 0 rgba(0,0,0,.15); transition: transform .08s; }
+.nk { aspect-ratio: 1.5; max-height: 11cqh; width: 100%; border-radius: 22px; display: grid; place-items: center; font-size: min(10vw, 6cqh); font-weight: 800; color: #fff; box-shadow: 0 5px 0 rgba(0,0,0,.15); transition: transform .08s; }
 .nk.on { transform: translateY(4px) scale(.96); box-shadow: 0 1px 0 rgba(0,0,0,.15); }
 
 /* おんがく */
@@ -277,3 +280,54 @@ summary { font-weight: 700; cursor: pointer; }
 .rb.rec { background: #ff3b30; color: #fff; font-size: 18px; }
 .rrow.recording .rb.rec { animation: pulse 1s infinite; }
 .rrow.done .rtxt small { color: #1a8f3a; }
+
+/* カメラ */
+.cam { position: absolute; inset: 0; background: #000; }
+.cam-view { position: absolute; left: 0; right: 0; top: calc(var(--sat) + 44px); bottom: min(150px, 30%); overflow: hidden; background: #111; }
+.cam-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cam-view video.mirror { transform: scaleX(-1); }
+.cam-fake { display: none; position: absolute; inset: 0; background: linear-gradient(160deg, #a8e6cf, #ffd3b6 60%, #ffaaa5); }
+.cam-fake span { position: absolute; font-size: min(22vw, 90px); animation: peek 2.4s ease-in-out infinite; }
+@keyframes peek { 50% { transform: translateY(-14px) rotate(6deg); } }
+.cam-fx { position: absolute; inset: 0; pointer-events: none; }
+.cam-stick { position: absolute; font-size: 48px; }
+.cam-label { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(0,0,0,.5); padding: 6px 14px; border-radius: 14px; font-size: 15px; font-weight: 700; opacity: 0; transition: opacity .3s; }
+.cam-top { position: absolute; top: calc(var(--sat) + 30px); left: 0; right: 0; height: 14px; display: flex; justify-content: space-between; padding: 0 22px; font-size: 13px; color: #ffd60a; display: none; }
+.cam-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: min(150px, 30%); display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+.cam-modes { display: flex; justify-content: center; gap: 22px; font-size: 13px; letter-spacing: 1px; color: rgba(255,255,255,.6); }
+.cam-modes b { color: #ffd60a; }
+.cam-ctrl { display: flex; align-items: center; justify-content: space-between; padding: 0 34px; }
+.cam-thumb { width: 52px; height: 52px; border-radius: 10px; background: #333 center/cover; border: 2px solid #fff; }
+.cam-shutter { width: 76px; height: 76px; border-radius: 50%; border: 4px solid #fff; display: grid; place-items: center; }
+.cam-shutter i { width: 62px; height: 62px; border-radius: 50%; background: #fff; transition: transform .1s; }
+.cam-shutter.on i { transform: scale(.85); }
+.cam-flip { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; font-size: 24px; }
+.cam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.cam-gallery { position: absolute; inset: 0; background: #000; display: none; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: calc(var(--sat) + 44px) 3px 3px; align-content: start; overflow: hidden; }
+.cam-gallery.show { display: grid; }
+.cam-gallery div { aspect-ratio: 3/4; background: center/cover; border-radius: 4px; }
+
+/* すいぞくかん */
+.aqua { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(#48cae4, #0077b6 55%, #023e8a); }
+.aqua-rays { position: absolute; inset: -20% -10% 30%; background: repeating-linear-gradient(100deg, rgba(255,255,255,.12) 0 30px, transparent 30px 90px); filter: blur(6px); animation: rays 8s ease-in-out infinite alternate; }
+@keyframes rays { to { transform: translateX(40px); } }
+.aqua-sand { position: absolute; left: 0; right: 0; bottom: 0; height: 70px; background: linear-gradient(#f6d7a7, #e0b97f); border-radius: 50% 50% 0 0 / 22px 22px 0 0; }
+.weed { position: absolute; bottom: 36px; transform-origin: bottom center; animation: sway 3s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes sway { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+.fish { position: absolute; left: 0; top: 0; line-height: 1; will-change: transform; pointer-events: none; }
+.food { position: absolute; left: 0; top: 0; width: 10px; height: 10px; border-radius: 50%; background: #ff9f1c; box-shadow: 0 0 4px #ffbf69; pointer-events: none; }
+.abub { position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,.7); background: rgba(255,255,255,.15); pointer-events: none; }
+
+/* かくれんぼ */
+.hide { position: absolute; inset: 0; background: linear-gradient(#bde0fe, #caf0c4 45%, #95d5b2); color: #2d6a4f; display: flex; flex-direction: column; align-items: center; padding: calc(var(--sat) + 44px) 14px 14px; container-type: size; overflow: hidden; }
+.hide-title { font-size: min(24px, 5cqh); font-weight: 900; text-align: center; min-height: 1.4em; }
+.hide-found { display: flex; gap: 10px; margin: 1cqh 0 2cqh; }
+.hide-found i { font-style: normal; width: min(52px, 9cqh); height: min(52px, 9cqh); border-radius: 50%; background: rgba(255,255,255,.6); display: grid; place-items: center; font-size: min(30px, 5.5cqh); }
+.hide-grid { flex: 1; width: 100%; display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); gap: 8px; min-height: 0; }
+.spot { position: relative; display: grid; place-items: center; overflow: visible; }
+.spot .who { position: absolute; font-size: min(17cqh, 24vw); transform: scale(.6); opacity: 0; transition: transform .35s cubic-bezier(.3,1.6,.5,1), opacity .2s; }
+.spot .cover { position: relative; font-size: min(20cqh, 30vw); line-height: 1; transition: transform .45s cubic-bezier(.3,1.4,.5,1); z-index: 1; filter: drop-shadow(0 6px 6px rgba(0,0,0,.15)); }
+.spot.open .who { transform: scale(1); opacity: 1; }
+.spot.open .cover { transform: translate(38%, 18%) rotate(18deg) scale(.6); }
+.cover.shake { animation: shake .4s; }
+.conf { position: absolute; top: 0; font-size: 30px; pointer-events: none; z-index: 5; }

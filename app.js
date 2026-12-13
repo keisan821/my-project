@@ -181,8 +181,34 @@ function decodeClip(key, arrayBuf) {
   }).catch(e => console.warn('decode failed', key, e));
 }
 async function loadClips() {
-  try { const rows = await VDB.all(); await Promise.all(rows.map(([k, v]) => decodeClip(k, v.data.slice(0)))); } catch (e) { /* 録音なし */ }
+  try {
+    const rows = await VDB.all();
+    rows.filter(([k]) => k.startsWith('photo:')).forEach(([k, v]) => photos.set(k.slice(6), v.url));
+    await Promise.all(rows.filter(([k]) => !k.startsWith('photo:')).map(([k, v]) => decodeClip(k, v.data.slice(0))));
+  } catch (e) { /* 録音なし */ }
 }
+// 家族の顔写真（正方形に切り抜いた JPEG の data URL）
+const photos = new Map();
+// 画像ファイル → 中央を正方形に切り抜いて小さくする
+function squarePhoto(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const S2 = 360, cv = document.createElement('canvas'); cv.width = cv.height = S2;
+      const m = Math.min(img.naturalWidth, img.naturalHeight);
+      // 顔は上のほうにあることが多いので、縦長の写真は少し上寄りで切る
+      const sx = (img.naturalWidth - m) / 2, sy = Math.max(0, (img.naturalHeight - m) * .3);
+      cv.getContext('2d').drawImage(img, sx, sy, m, m, 0, 0, S2, S2);
+      URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', .85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image')); };
+    img.src = url;
+  });
+}
+const avatarHtml = (c, cls) => {
+  const ph = c[5] && photos.get(c[5]);
+  return ph ? `<div class="avatar photo ${cls}" style="background-image:url(${ph})"></div>` : `<div class="avatar ${cls}">${c[0]}</div>`;
+};
 const hasClip = (spk, id) => clips.has(`${spk}:${id}`);
 function stopClip() { if (clipSrc) { try { clipSrc.stop(); } catch (e) { } clipSrc = null; } }
 // 再生できたら長さ（秒）を返す。なければ 0
@@ -970,16 +996,16 @@ function phoneApp(el) {
   const ringing = () => {
     stopAll(); w.classList.remove('dialing');
     // 録音がある家族（ママ・パパ・ばあば・じいじ）は、2回に1回くらいかけてくる
-    const rec = CALLERS.filter(c => c[5] && speakersWith(['greet', 'bye', ...TALK_IDS]).includes(c[5]));
+    const rec = CALLERS.filter(c => c[5] && (photos.has(c[5]) || speakersWith(['greet', 'bye', ...TALK_IDS]).includes(c[5])));
     caller = rec.length && Math.random() < .55 ? pick(rec) : pick(CALLERS);
-    w.innerHTML = `<div class="avatar">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub">携帯電話</div>
+    w.innerHTML = `${avatarHtml(caller, '')}<div class="call-name">${caller[1]}</div><div class="call-sub">携帯電話</div>
       <div class="call-btns">${btn('red', '📞', '拒否')}${btn('green pulse', '📞', '応答')}</div>`;
     const ringOnce = () => { [0, .15, .3, .45].forEach((t, i) => tone(i % 2 ? 1318 : 1046, .14, 'sine', .14, t)); buzz([400, 200, 400]); };
     ringOnce(); ring = setInterval(ringOnce, 1800);
   };
   const talking = () => {
     stopAll(); sec = 0; w.classList.remove('dialing');
-    w.innerHTML = `<div class="avatar talk">${caller[0]}</div><div class="call-name">${caller[1]}</div><div class="call-sub" id="ctime">00:00</div>
+    w.innerHTML = `${avatarHtml(caller, 'talk')}<div class="call-name">${caller[1]}</div><div class="call-sub" id="ctime">00:00</div>
       <div class="grid6">${btn('gray', '🔇', '消音')}${btn('gray', '⌨️', 'キーパッド')}${btn('gray', '🔊', 'スピーカー')}${btn('gray', '➕', '追加')}${btn('gray', '📹', 'ビデオ')}${btn('gray', '👤', '連絡先')}</div>
       <div class="call-btns" style="margin-top:0;justify-content:center">${btn('red', '📞', '終了')}</div>`;
     secIv = setInterval(() => { sec++; const t = w.querySelector('#ctime'); if (t) t.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`; }, 1000);
@@ -1098,6 +1124,10 @@ let recSpk = 'mama', micStream = null, mr = null, recKey = null, recTimer = null
 const MAX_REC = 8000;
 function renderRec() {
   recOv.querySelectorAll('[data-spk]').forEach(b => b.classList.toggle('on', b.dataset.spk === recSpk));
+  const ph = photos.get(recSpk), pv = $('#photoPrev');
+  pv.style.backgroundImage = ph ? `url(${ph})` : ''; pv.textContent = ph ? '' : { mama: '👩', papa: '👨', baaba: '👵', jiiji: '👴' }[recSpk];
+  $('#photoDel').style.display = ph ? '' : 'none';
+  $('#photoName').textContent = `${SPEAKERS[recSpk]}の写真`;
   const n = PHRASES.filter(p => hasClip(recSpk, p.id)).length;
   $('#recCount').textContent = `${SPEAKERS[recSpk]}：${n} / ${PHRASES.length} 録音ずみ`;
   recList.innerHTML = '';
@@ -1151,6 +1181,19 @@ recOv.querySelectorAll('[data-spk]').forEach(b => b.addEventListener('click', ()
 $('#menuRec').addEventListener('click', () => { ac(); menu.classList.remove('show'); recOv.classList.add('show'); recMsg(''); renderRec(); });
 $('#recClose').addEventListener('click', () => { closeMic(); recOv.classList.remove('show'); openMenu(); });
 
+$('#photoFile').addEventListener('change', async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const url = await squarePhoto(f);
+    await VDB.put('photo:' + recSpk, { url, at: Date.now() });
+    photos.set(recSpk, url); recMsg('✅ 写真を登録しました'); renderRec();
+  } catch (err) { recMsg('写真を読み込めませんでした。別の写真をえらんでください。'); }
+});
+$('#photoDel').addEventListener('click', async e => {
+  if (!confirmDel(e.currentTarget)) return;
+  photos.delete(recSpk); try { await VDB.del('photo:' + recSpk); } catch (err) { }
+  recMsg(''); renderRec();
+});
 const deadRange = $('#deadRange');
 deadRange.addEventListener('input', () => { settings.deadMm = +deadRange.value; applyDead(); saveSettings(); });
 $('#menuBack').addEventListener('click', () => { menu.classList.remove('show'); goFullscreen(); });

@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>冷蔵庫の中身</title>
+<meta name="claude:search" content="冷蔵庫・野菜室・冷凍庫の食材を一覧にして期限の近い順に並べる在庫管理アプリ。よく買う食材をタップするだけ、まとめて文字入力、レシート写真の読み取りで登録でき、使った・捨てた・冷凍へ移すをワンタップで記録する。冷凍庫は入れてからの日数を表示して忘れられた肉を見つける。フードロス削減の食品ストック帳、賞味期限トラッカー。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1620);--ink:light-dark(#14213d,#eaf0f6);--sub:light-dark(#5b6678,#9aa8b8);
+--line:light-dark(#e3e8ef,#223142);--card:light-dark(#f4f7fb,#152230);
+--blue:#123c69;--frost:light-dark(#123c69,#0a2744);--frost2:light-dark(#1d5288,#123a63);
+--red:#e63946;--amber:#f29e00;--leaf:#2a9d8f;--ice:#cfe8ff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Hiragino Sans",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;min-height:44px;border-radius:12px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:10px 12px;min-height:44px;width:100%}
+.wrap{max-width:760px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{background:var(--blue);color:#fff;padding-top:max(20px,env(safe-area-inset-top,0px));padding-bottom:20px}
+header h1{font-size:clamp(30px,6vw,42px);line-height:1.05;margin:0 0 4px;font-weight:800}
+#sync{font-size:13px;opacity:.8;margin:0}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+.sum div{background:rgba(255,255,255,.1);border-radius:16px;padding:10px 12px}
+.sum b{display:block;font-size:clamp(30px,8vw,44px);line-height:1.05;font-weight:800}
+.sum span{font-size:13px;opacity:.9}
+.sum .hot b{color:#ff8a93}.sum .warm b{color:#ffc857}.sum .cold b{color:var(--ice)}
+#month{font-size:14px;margin:12px 0 0;opacity:.9}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:6px;padding-block:8px;overflow-x:auto}
+nav button{flex:none;padding:0 14px;background:var(--card);font-weight:700;font-size:15px}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+ul{list-style:none;margin:0;padding:0}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.nm{text-align:left;padding:4px 2px;display:block}
+.nm b{font-size:17px;font-weight:700}.nm small{display:block;color:var(--sub);font-size:13px}
+.bd{font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--card);white-space:nowrap}
+.s-over .bd,.s-today .bd{background:var(--red);color:#fff}
+.s-soon .bd{background:var(--amber);color:#1b1200}
+.it .go{background:var(--ink);color:var(--bg);font-weight:700;padding:0 14px}
+.it .fz{background:var(--ice);color:var(--blue);font-weight:700;padding:0 10px;grid-column:2/4;justify-self:end;min-height:36px;font-size:14px}
+h2{font-size:15px;margin:20px 0 4px;color:var(--sub);font-weight:700}
+.freezer{background:var(--frost);color:#fff;margin-top:24px;padding-block:8px 20px}
+.freezer h2{color:var(--ice);font-size:22px;margin:12px 0 2px}
+.freezer p{margin:0 0 8px;font-size:13px;opacity:.85}
+.freezer .it{border-color:rgba(255,255,255,.15)}
+.freezer .nm small{color:#b9cfe6}
+.freezer .bd{background:rgba(255,255,255,.15);color:#fff}
+.freezer .s-soon .bd{background:var(--amber);color:#1b1200}
+.freezer .s-over .bd{background:var(--red)}
+.freezer .go{background:#fff;color:var(--blue)}
+.age{grid-column:1/-1;height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:-2px}
+.age i{display:block;height:100%;background:linear-gradient(90deg,var(--ice),#fff)}
+.s-soon .age i{background:var(--amber)}.s-over .age i{background:var(--red)}
+.empty{padding:28px 4px;color:var(--sub)}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:4px}
+.freezer .empty{color:#b9cfe6}.freezer .empty b{color:#fff}
+.note{font-size:13px;color:var(--sub);margin:12px 0}
+#tips{margin:20px 0}
+#tips button{background:var(--card);font-weight:700;padding:0 16px;width:100%}
+#tipout{white-space:pre-wrap;background:var(--card);border-radius:16px;padding:14px 16px;margin-top:8px;font-size:15px}
+#tipout:empty{display:none}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-top:10px;padding-bottom:max(10px,env(safe-area-inset-bottom,0px))}
+.bar .wrap{display:flex;gap:8px}
+.bar button{flex:1;min-height:56px;font-weight:800;font-size:18px;background:var(--red);color:#fff;border-radius:16px}
+.bar #cam{flex:0 0 auto;padding:0 18px;background:var(--blue);font-size:15px}
+.sheet{position:fixed;inset:0;z-index:30;background:rgba(5,12,20,.55);display:none;align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.pane{background:var(--bg);width:100%;max-width:760px;max-height:92%;overflow:auto;border-radius:20px 20px 0 0;padding:16px max(16px,env(safe-area-inset-left,0px)) max(20px,env(safe-area-inset-bottom,0px))}
+.pane h3{margin:0;font-size:22px;flex:1}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.top .x{background:var(--card);padding:0 14px;font-weight:700}
+.seg{display:flex;gap:4px;background:var(--card);padding:4px;border-radius:14px;margin-bottom:12px}
+.seg button{flex:1;font-weight:700;font-size:15px;padding:0 4px}
+.seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.row{display:flex;gap:8px;margin-bottom:8px}
+.row button{flex:none;background:var(--ink);color:var(--bg);font-weight:700;padding:0 16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.chips button{background:var(--card);padding:0 14px;font-size:16px;border:2px solid transparent;transition:transform .12s}
+.chips button.hit{border-color:var(--leaf);transform:scale(1.06)}
+.chips button.days{font-size:14px;min-height:40px}
+.pane h4{margin:14px 0 6px;font-size:14px;color:var(--sub)}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
+.big button{font-weight:800;font-size:16px;background:var(--card)}
+.big .p{background:var(--ink);color:var(--bg)}.big .r{background:var(--red);color:#fff}.big .b{background:var(--ice);color:var(--blue)}
+.qty{display:flex;align-items:center;gap:8px}
+.qty button{background:var(--card);width:44px;font-size:20px;font-weight:800}
+.qty b{min-width:2em;text-align:center;font-size:18px}
+label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
+.scan li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.scan input[type=checkbox]{width:24px;height:24px;min-height:0}
+.scan .lc{background:var(--card);padding:0 10px;font-size:14px;font-weight:700}
+#busy{padding:24px 0;color:var(--sub)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 16px;display:none;align-items:center;gap:10px;max-width:calc(100% - 32px);font-size:15px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#toast.on{display:flex}
+#toast button{color:var(--amber);font-weight:800;padding:0 12px;flex:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>冷蔵庫の中身</h1>
+<p id="sync">読み込み中…</p>
+<div class="sum">
+<div class="hot"><b id="nOver">0</b><span>期限切れ・今日まで</span></div>
+<div class="warm"><b id="nSoon">0</b><span>3日以内</span></div>
+<div class="cold"><b id="nOld">0</b><span>冷凍1ヶ月超え</span></div>
+</div>
+<p id="month"></p>
+</div></header>
+
+<nav><div class="wrap" id="tabs">
+<button data-tab="all" aria-pressed="true">すべて</button>
+<button data-tab="fridge">冷蔵</button>
+<button data-tab="veg">野菜室</button>
+<button data-tab="freezer">冷凍</button>
+</div></nav>
+
+<main>
+<div class="wrap" id="cold"></div>
+<section class="freezer" id="fzsec"><div class="wrap">
+<h2>冷凍庫</h2>
+<p>入れた日が古い順。1ヶ月で黄色、2ヶ月で赤になります。</p>
+<ul id="fzlist"></ul>
+</div></section>
+<div class="wrap">
+<div id="tips" hidden><button id="tipbtn">期限が近いもので何作る？</button><div id="tipout" aria-live="polite"></div></div>
+<p class="note">期限は食材ごとの目安で自動入力しています。袋の日付と違うときは、名前をタップして直せます。</p>
+</div>
+</main>
+
+<div class="bar"><div class="wrap">
+<button id="add">＋ 入れた</button>
+<button id="cam" hidden>レシート撮影</button>
+</div></div>
+<input type="file" id="file" accept="image/*" hidden>
+
+<div class="sheet" id="addS"><div class="pane">
+<div class="top"><h3>何を入れた？</h3><button class="x" data-close>閉じる</button></div>
+<div class="seg" id="locSeg">
+<button data-loc="auto" aria-pressed="true">おまかせ</button>
+<button data-loc="fridge">冷蔵</button>
+<button data-loc="veg">野菜室</button>
+<button data-loc="freezer">冷凍</button>
+</div>
+<form class="row" id="qf"><input id="q" placeholder="まとめて：鶏もも 牛乳 卵2" autocomplete="off" enterkeyhint="done"><button>追加</button></form>
+<div id="chipArea"></div>
+</div></div>
+
+<div class="sheet" id="editS"><div class="pane">
+<div class="top"><h3 id="eTitle"></h3><button class="x" data-close>閉じる</button></div>
+<div class="big" style="margin-top:0">
+<button class="p" id="eUse">使い切った</button>
+<button class="r" id="eToss">捨てた</button>
+</div>
+<button class="b" id="eFz" style="width:100%;margin-top:8px;font-weight:800;background:var(--ice);color:var(--blue)">冷凍庫へ移す</button>
+<h4>直す</h4>
+<label for="eName">名前</label><input id="eName">
+<div class="seg" id="eLoc" style="margin-top:10px">
+<button data-loc="fridge">冷蔵</button><button data-loc="veg">野菜室</button><button data-loc="freezer">冷凍</button>
+</div>
+<label for="eDate" id="eDateL">期限</label><input type="date" id="eDate">
+<div class="chips" id="eDays" style="margin-top:8px"></div>
+<label>数</label>
+<div class="qty"><button id="qm" aria-label="減らす">−</button><b id="qv">1</b><button id="qp" aria-label="増やす">＋</button></div>
+<div class="big"><button id="eDel">間違いなので消す</button><button class="p" id="eSave">保存</button></div>
+</div></div>
+
+<div class="sheet" id="scanS"><div class="pane">
+<div class="top"><h3>写真から登録</h3><button class="x" data-close>閉じる</button></div>
+<div id="busy">読み取り中…</div>
+<ul class="scan" id="scanList"></ul>
+<div class="big" id="scanBtns" hidden><button data-close>やめる</button><button class="p" id="scanOk">まとめて入れる</button></div>
+</div></div>
+
+<div id="toast" role="status"><span id="tmsg"></span><button id="tundo">元に戻す</button></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[a,b,c]=String(s).split('-').map(Number);return new Date(a,b-1,c)};
+const today=()=>ymd(new Date());
+const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const diff=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
+const md=s=>{const d=pd(s);return (d.getMonth()+1)+'/'+d.getDate()};
+const okDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!isNaN(pd(s));
+const LOCS={fridge:'冷蔵',veg:'野菜室',freezer:'冷凍'};
+
+// [キーワード, 分類, 冷蔵の日数, 冷凍の日数(0=冷凍向きでない), 置き場所]
+const DICT=[
+['ひき肉,挽肉,挽き肉,ミンチ','肉',1,21],
+['牛乳,ミルク','乳',7,0],
+['刺身,刺し身,さしみ','魚',1,0],
+['ささみ,鶏,とり,チキン,手羽,砂肝','肉',2,30],
+['豚,ぶた,ポーク','肉',3,30],
+['牛,ビーフ,ステーキ','肉',3,30],
+['ベーコン,ハム,ソーセージ,ウインナー','加工',7,30],
+['鮭,さけ,サーモン,鯖,さば,ぶり,たら,魚,切り身,えび,エビ,いか,あさり','魚',2,30],
+['しらす,明太,たらこ','魚',4,30],
+['ヨーグルト','乳',10,0],
+['チーズ','乳',14,60],
+['バター','乳',30,180],
+['生クリーム','乳',5,0],
+['卵,たまご,玉子','卵',14,0],
+['豆腐,厚揚げ,油揚げ','豆',4,30],
+['納豆','豆',7,60],
+['食パン,パン','パン',4,30],
+['ご飯,ごはん,白米','ご飯',2,30],
+['作り置き,カレー,煮物,残り物,おかず','料理',3,30],
+['もやし','野菜',2,0,'veg'],
+['ほうれん草,小松菜,水菜,ニラ,にら','野菜',3,30,'veg'],
+['レタス,ベビーリーフ','野菜',5,0,'veg'],
+['キャベツ,白菜','野菜',10,30,'veg'],
+['きのこ,しめじ,えのき,舞茸,まいたけ,しいたけ,椎茸,エリンギ','野菜',5,30,'veg'],
+['ねぎ,ネギ','野菜',7,30,'veg'],
+['ブロッコリー','野菜',4,30,'veg'],
+['トマト','野菜',7,0,'veg'],
+['きゅうり,なす,ピーマン,ズッキーニ','野菜',5,0,'veg'],
+['にんじん,人参,大根,ごぼう,れんこん','野菜',14,30,'veg'],
+['玉ねぎ,たまねぎ,じゃがいも,さつまいも,かぼちゃ','野菜',30,30,'veg'],
+['バナナ','果物',4,30,'veg'],
+['りんご,みかん,いちご,ぶどう,果物','果物',7,30,'veg'],
+['アイス,餃子,うどん','冷凍品',3,90,'freezer']
+].map(([k,cat,fd,zd,loc])=>({k:k.split(','),cat,fd,zd,loc}));
+const guess=name=>{
+  const g=DICT.find(e=>e.k.some(k=>name.includes(k)))||{cat:'その他',fd:5,zd:30};
+  return {...g,loc:name.includes('冷凍')?'freezer':(g.loc||'fridge')};
+};
+const PRESETS=[
+['肉・魚',['鶏もも','鶏むね','豚こま','豚バラ','ひき肉','牛こま','鮭','刺身','ベーコン','ハム','ソーセージ']],
+['乳製品・卵・大豆',['牛乳','卵','ヨーグルト','チーズ','豆腐','納豆']],
+['野菜・果物',['キャベツ','レタス','ほうれん草','もやし','しめじ','にんじん','玉ねぎ','トマト','きゅうり','ねぎ','ブロッコリー','バナナ']],
+['ごはん・おかず',['食パン','ご飯','作り置き','カレー']]
+];
+
+// ---- 保存 ----
+const LS='fridge-items-v1',LSS='fridge-stats-v1',LSH='fridge-history-v1',LSM='fridge-migrated-v1';
+const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let items=lsGet(LS,{}),stats=lsGet(LSS,{}),hist=lsGet(LSH,{});
+let db=null;
+const mk=()=>today().slice(0,7);
+const setSync=t=>{$('#sync').textContent=t};
+const fail=e=>{console.error(e);toast('保存できませんでした。通信を確認してください')};
+function put(it){items[it.id]=it;render();if(db)db.doc('items/'+it.id).set(it).catch(fail);else lsSet(LS,items)}
+function del(id){delete items[id];render();if(db)db.doc('items/'+id).delete().catch(fail);else lsSet(LS,items)}
+function bump(kind,n){
+  const k=mk(),cur={used:0,tossed:0,...(stats[k]||{})};cur[kind]=Math.max(0,(cur[kind]||0)+n);stats[k]=cur;render();
+  if(db)db.doc('stats/'+k).set(cur).catch(fail);else lsSet(LSS,stats);
+}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+function make(name,loc,qty,exp){
+  const g=guess(name);
+  if(!loc||loc==='auto')loc=g.loc;
+  const t=today();
+  const days=loc==='freezer'?(g.zd||30):(g.fd||3);
+  return {id:uid(),name,loc,qty:qty||1,added:t,exp:okDate(exp)?exp:addD(t,days),cat:g.cat};
+}
+
+// ---- 状態 ----
+function state(it){
+  const t=today();
+  if(it.loc==='freezer'){
+    const age=diff(it.added,t);
+    return {age,st:age>=60?'over':age>=30?'soon':'ok',badge:age>=60?'化石化注意':age>=30?'早めに':(age<=0?'今日':age+'日目')};
+  }
+  const d=diff(t,it.exp);
+  return {d,st:d<0?'over':d===0?'today':d<=2?'soon':'ok',badge:d<0?(-d)+'日過ぎ':d===0?'今日まで':'あと'+d+'日'};
+}
+const freezable=it=>it.loc!=='freezer'&&guess(it.name).zd>0;
+
+// ---- 表示 ----
+let tab='all';
+function row(it){
+  const s=state(it),q=it.qty>1?' ×'+it.qty:'';
+  const meta=it.loc==='freezer'?md(it.added)+'に冷凍':LOCS[it.loc]+' · '+md(it.exp)+'まで';
+  const nudge=it.loc!=='freezer'&&s.d<=1&&freezable(it)?'<button class="fz" data-act="frz">今のうちに冷凍へ</button>':'';
+  const bar=it.loc==='freezer'?`<div class="age"><i style="width:${Math.min(100,Math.max(3,s.age/90*100))}%"></i></div>`:'';
+  return `<li class="it s-${s.st}" data-id="${esc(it.id)}"><button class="nm" data-act="edit"><b>${esc(it.name)}${q}</b><small>${esc(meta)}</small></button><span class="bd">${esc(s.badge)}</span><button class="go" data-act="use">使った</button>${nudge}${bar}</li>`;
+}
+function render(){
+  const all=Object.values(items);
+  const cold=all.filter(i=>i.loc!=='freezer').sort((a,b)=>a.exp.localeCompare(b.exp));
+  const fz=all.filter(i=>i.loc==='freezer').sort((a,b)=>a.added.localeCompare(b.added));
+  const ss=cold.map(state);
+  $('#nOver').textContent=ss.filter(s=>s.d<=0).length;
+  $('#nSoon').textContent=ss.filter(s=>s.d>0&&s.d<=3).length;
+  $('#nOld').textContent=fz.filter(i=>state(i).age>=30).length;
+  const m=stats[mk()]||{};
+  $('#month').textContent=`今月 使い切り ${m.used||0}品 · 捨てた ${m.tossed||0}品`;
+  for(const b of document.querySelectorAll('#tabs button')){
+    const t=b.dataset.tab,n=t==='all'?all.length:all.filter(i=>i.loc===t).length;
+    b.textContent=({all:'すべて',fridge:'冷蔵',veg:'野菜室',freezer:'冷凍'})[t]+' '+n;
+    b.setAttribute('aria-pressed',t===tab);
+  }
+  const shown=tab==='all'?cold:cold.filter(i=>i.loc===tab);
+  const coldEl=$('#cold');
+  coldEl.hidden=tab==='freezer';
+  coldEl.innerHTML=shown.length?'<h2>期限が近い順</h2><ul>'+shown.map(row).join('')+'</ul>'
+    :(all.length?'<div class="empty"><b>ここは空っぽ</b></div>':'<div class="empty"><b>まだ何も入っていません</b>下の「＋ 入れた」から、よく買う物をタップするだけで登録できます。</div>');
+  $('#fzsec').hidden=tab!=='all'&&tab!=='freezer';
+  $('#fzlist').innerHTML=fz.length?fz.map(row).join(''):'<li class="empty"><b>冷凍庫は空です</b>お肉を冷凍したら、ここに入れておくと化石になりません。</li>';
+}
+
+// ---- トースト・取り消し ----
+let undoFn=null,tt=0;
+function toast(msg,undo){
+  $('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').hidden=!undo;
+  $('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),5000);
+}
+$('#tundo').onclick=()=>{undoFn&&undoFn();undoFn=null;$('#toast').classList.remove('on')};
+
+// ---- 操作 ----
+function useUp(it,kind){
+  const before={...it};
+  if(it.qty>1)put({...it,qty:it.qty-1});else del(it.id);
+  bump(kind,1);
+  toast(`${it.name}を${kind==='used'?'使った':'捨てた'}`,()=>{put(before);bump(kind,-1)});
+}
+function toFreezer(it){
+  const before={...it},g=guess(it.name),t=today();
+  put({...it,loc:'freezer',added:t,exp:addD(t,g.zd||30)});
+  toast(`${it.name}を冷凍庫へ`,()=>put(before));
+}
+function addNames(list,loc){
+  const made=list.map(([n,q])=>make(n,loc,q));
+  made.forEach(put);
+  for(const it of made)hist[it.name]=(hist[it.name]||0)+1;
+  lsSet(LSH,hist);
+  const one=made[0];
+  toast(made.length===1?`${one.name}を${LOCS[one.loc]}に（${state(one).badge}）`:`${made.length}品を入れました`,()=>made.forEach(i=>del(i.id)));
+  return made;
+}
+const parseQ=s=>s.split(/[\s、,，・\n]+/).map(w=>w.trim()).filter(Boolean).map(w=>{
+  const m=w.match(/^(.+?)[×xX*]?([0-9０-９]+)(個|本|パック|袋|枚|玉|束)?$/);
+  return m?[m[1],Number(m[2].replace(/[０-９]/g,c=>c.charCodeAt(0)-65248))||1]:[w,1];
+});
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;
+  const it=items[b.closest('[data-id]')?.dataset.id];if(!it)return;
+  const a=b.dataset.act;
+  if(a==='use')useUp(it,'used');
+  else if(a==='frz')toFreezer(it);
+  else if(a==='edit')openEdit(it);
+});
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.tab;render();window.scrollTo({top:0})};
+
+// ---- シート ----
+const open=id=>{$(id).classList.add('on')};
+const close=el=>el.classList.remove('on');
+for(const s of document.querySelectorAll('.sheet')){
+  s.addEventListener('click',e=>{if(e.target===s||e.target.closest('[data-close]'))close(s)});
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.sheet.on').forEach(close)});
+
+// 追加
+let addLoc=lsGet('fridge-loc','auto');
+function segSet(el,v){for(const b of el.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.loc===v)}
+function chips(){
+  const fav=Object.entries(hist).sort((a,b)=>b[1]-a[1]).map(x=>x[0]).slice(0,10);
+  const groups=(fav.length?[['よく入れる物',fav]]:[]).concat(PRESETS);
+  $('#chipArea').innerHTML=groups.map(([h,ns])=>`<h4>${esc(h)}</h4><div class="chips">${ns.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>`).join('');
+}
+$('#add').onclick=()=>{segSet($('#locSeg'),addLoc);chips();open('#addS')};
+$('#locSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;addLoc=b.dataset.loc;lsSet('fridge-loc',addLoc);segSet($('#locSeg'),addLoc)};
+$('#chipArea').onclick=e=>{
+  const b=e.target.closest('button[data-n]');if(!b)return;
+  addNames([[b.dataset.n,1]],addLoc);
+  b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),400);
+};
+$('#qf').onsubmit=e=>{
+  e.preventDefault();const v=$('#q').value.trim();if(!v)return;
+  addNames(parseQ(v),addLoc);$('#q').value='';
+};
+
+// 編集
+let cur=null,eQty=1,eLocV='fridge';
+function dayChips(){
+  const base=today(),opts=eLocV==='freezer'?[['今日冷凍',0],['1週間前',-7],['1ヶ月前',-30],['2ヶ月前',-60]]:[['今日',0],['明日',1],['3日後',3],['1週間',7],['2週間',14],['1ヶ月',30]];
+  $('#eDays').innerHTML=opts.map(([l,n])=>`<button class="days" data-d="${n}">${l}</button>`).join('');
+  $('#eDateL').textContent=eLocV==='freezer'?'冷凍した日':'期限';
+}
+function openEdit(it){
+  cur=it;eQty=it.qty||1;eLocV=it.loc;
+  $('#eTitle').textContent=it.name;$('#eName').value=it.name;
+  $('#eDate').value=it.loc==='freezer'?it.added:it.exp;
+  $('#qv').textContent=eQty;segSet($('#eLoc'),eLocV);dayChips();
+  $('#eFz').hidden=!(it.loc!=='freezer');
+  open('#editS');
+}
+$('#eDays').onclick=e=>{const b=e.target.closest('button');if(b)$('#eDate').value=addD(today(),Number(b.dataset.d))};
+$('#eLoc').onclick=e=>{
+  const b=e.target.closest('button');if(!b||b.dataset.loc===eLocV)return;
+  const was=eLocV;eLocV=b.dataset.loc;segSet($('#eLoc'),eLocV);
+  const g=guess($('#eName').value);
+  if(eLocV==='freezer')$('#eDate').value=today();
+  else if(was==='freezer')$('#eDate').value=addD(today(),Math.min(2,g.fd||2));
+  dayChips();
+};
+$('#qm').onclick=()=>{eQty=Math.max(1,eQty-1);$('#qv').textContent=eQty};
+$('#qp').onclick=()=>{eQty++;$('#qv').textContent=eQty};
+$('#eSave').onclick=()=>{
+  const name=$('#eName').value.trim()||cur.name,dv=okDate($('#eDate').value)?$('#eDate').value:today();
+  const it={...cur,name,qty:eQty,loc:eLocV};
+  if(eLocV==='freezer'){it.added=dv;it.exp=addD(dv,guess(name).zd||30)}else it.exp=dv;
+  put(it);close($('#editS'));
+};
+$('#eUse').onclick=()=>{useUp(cur,'used');close($('#editS'))};
+$('#eToss').onclick=()=>{useUp(cur,'tossed');close($('#editS'))};
+$('#eFz').onclick=()=>{toFreezer(cur);close($('#editS'))};
+$('#eDel').onclick=()=>{const b={...cur};del(cur.id);close($('#editS'));toast(`${b.name}を消しました`,()=>put(b))};
+
+// ---- 写真から登録・献立（Claude） ----
+let sample=null,scan=[];
+async function shrink(file){
+  const img=await createImageBitmap(file);const k=Math.min(1,1600/Math.max(img.width,img.height));
+  const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+}
+$('#cam').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f||!sample)return;
+  scan=[];$('#scanList').innerHTML='';$('#scanBtns').hidden=true;$('#busy').hidden=false;$('#busy').textContent='読み取り中…（10秒ほど）';open('#scanS');
+  try{
+    const blob=await shrink(f);
+    const prompt=`この画像（レシート、買い物袋の中身、または冷蔵庫の中の写真）から、冷蔵・野菜室・冷凍で保存する食品だけを抜き出してください。常温の調味料・お菓子・飲料・日用品は除外。名前は家庭で呼ぶ短い一般名に（例：「国産若鶏もも肉 300g」→「鶏もも」）。同じ物が複数なら qty に個数。期限の日付が写っていれば exp に YYYY-MM-DD で（今日は${today()}）、なければ exp は省略。loc は fridge / veg / freezer のどれか。JSON の配列だけで答えてください: [{"name":"鶏もも","loc":"fridge","qty":1}]`;
+    const v=await sample.json(prompt,{images:[blob]});
+    const arr=Array.isArray(v)?v:(v&&Array.isArray(v.items)?v.items:[]);
+    scan=arr.filter(x=>x&&typeof x.name==='string'&&x.name.trim()).slice(0,40).map(x=>({
+      on:true,name:x.name.trim().slice(0,30),loc:LOCS[x.loc]?x.loc:guess(x.name).loc,qty:Math.max(1,Math.min(20,parseInt(x.qty)||1)),exp:okDate(x.exp)?x.exp:''}));
+    if(!scan.length){$('#busy').textContent='食品が見つかりませんでした。明るい所で、レシート全体が写るように撮ってみてください。';return}
+    $('#busy').hidden=true;drawScan();$('#scanBtns').hidden=false;
+  }catch(err){
+    console.error(err);
+    $('#busy').textContent=err&&err.code==='rate_limited'?'混み合っています。少し待ってからもう一度どうぞ。':'読み取れませんでした。もう一度撮るか、「＋ 入れた」から入れてください。';
+  }
+};
+function drawScan(){
+  $('#scanList').innerHTML=scan.map((s,i)=>`<li data-i="${i}"><input type="checkbox" id="sc${i}" ${s.on?'checked':''} aria-label="入れる"><label for="sc${i}" style="margin:0;color:var(--ink);font-size:16px">${esc(s.name)}${s.qty>1?' ×'+s.qty:''}</label><button class="lc">${LOCS[s.loc]}</button></li>`).join('');
+}
+$('#scanList').onclick=e=>{
+  const li=e.target.closest('li');if(!li)return;const s=scan[li.dataset.i];
+  if(e.target.matches('input'))s.on=e.target.checked;
+  if(e.target.closest('.lc')){const o=['fridge','veg','freezer'];s.loc=o[(o.indexOf(s.loc)+1)%3];drawScan()}
+};
+$('#scanOk').onclick=()=>{
+  const made=scan.filter(s=>s.on).map(s=>make(s.name,s.loc,s.qty,s.loc==='freezer'?'':s.exp));
+  made.forEach(put);close($('#scanS'));
+  toast(`${made.length}品を入れました`,()=>made.forEach(i=>del(i.id)));
+};
+let tipAbort=null;
+$('#tipbtn').onclick=async()=>{
+  const list=Object.values(items).map(i=>({i,s:state(i)}))
+    .sort((a,b)=>(a.i.loc==='freezer'?999-a.s.age:a.s.d)-(b.i.loc==='freezer'?999-b.s.age:b.s.d)).slice(0,10)
+    .map(({i,s})=>`${i.name}（${i.loc==='freezer'?'冷凍'+s.age+'日目':s.badge}）`);
+  const out=$('#tipout');
+  if(!list.length){out.textContent='まだ食材が入っていません。';return}
+  tipAbort?.abort();tipAbort=new AbortController();
+  out.textContent='考え中…';
+  try{
+    await sample(`家の冷蔵庫・冷凍庫に次の食材があります（期限が近い・冷凍が古い順）：${list.join('、')}。\n上のほうの食材を優先して使う、家庭で30分以内に作れる料理を3つ提案してください。各料理は「■料理名」の行と、使う食材と作り方の要点を1〜2文。前置きや締めの言葉は不要。マークダウン記号は■以外使わない。`,
+      {modelTier:'quick',signal:tipAbort.signal,onText:({text})=>{out.textContent=text}});
+  }catch(err){if(err?.name!=='AbortError')out.textContent=err?.code==='rate_limited'?'混み合っています。少し待ってからどうぞ。':'うまく取得できませんでした。'}
+};
+
+// ---- 起動 ----
+render();
+setSync('この端末に保存中');
+setInterval(render,6e4*30);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+
+(async()=>{
+  const c=window.claude;if(!c||!c.use)return;
+  c.use('sample').then(async s=>{
+    if(!s)return;sample=s;$('#tips').hidden=false;
+    try{const l=await s.limits();if(l&&l.images)$('#cam').hidden=false}catch{}
+  }).catch(()=>{});
+  let d=null;try{d=await c.use('db')}catch{}
+  if(!d){setSync('この端末に保存中（サインインすると他の端末と同期できます）');return}
+  setSync('同期中…');
+  const timer=setTimeout(()=>setSync('同期に時間がかかっています…'),10000);
+  let first=true;
+  d.collection('items').onSnapshot(snap=>{
+    if(first&&snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)return;
+    clearTimeout(timer);
+    const next={};for(const x of snap.docs){const v=x.data();if(v&&v.id&&v.name)next[v.id]={...v}}
+    if(first){
+      first=false;db=d;
+      const local=Object.values(items);
+      if(!snap.docs.length&&local.length&&!lsGet(LSM,false)){
+        for(const it of local){next[it.id]=it;d.doc('items/'+it.id).set(it).catch(fail)}
+      }
+      lsSet(LSM,true);
+    }
+    items=next;setSync('スマホとPCで同期しています');render();
+  },err=>{console.error(err);clearTimeout(timer);setSync('同期できませんでした。再読み込みしてください')});
+  d.doc('stats/'+mk()).onSnapshot(s=>{if(s.exists){stats[mk()]={...s.data()};render()}},()=>{});
+})();
+}
+</script>
+</body>
+</html>

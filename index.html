@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>冷蔵庫の中身</title>
-<meta name="claude:search" content="冷蔵庫・野菜室・冷凍庫の食材を一覧にして期限の近い順に並べる在庫管理アプリ。よく買う食材をタップするだけ、まとめて文字入力、レシート写真の読み取りで登録でき、使った・捨てた・冷凍へ移すをワンタップで記録する。冷凍庫は入れてからの日数を表示して忘れられた肉を見つける。フードロス削減の食品ストック帳、賞味期限トラッカー。">
+<meta name="claude:search" content="冷蔵庫・野菜室・冷凍庫の食材を個数や残りの割合つきで一覧にし、期限の近い順に並べる在庫管理アプリ。タップ・まとめ入力・レシート写真で登録し、使った量を個数か25%刻みで記録する。中身からClaudeがレシピを提案し、作ったら使った分を自動で減らす。冷凍庫は入れてからの日数を表示。フードロス削減の食品ストック帳、献立提案。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0d1620);--ink:light-dark(#14213d,#eaf0f6);--sub:light-dark(#5b6678,#9aa8b8);
 --line:light-dark(#e3e8ef,#223142);--card:light-dark(#f4f7fb,#152230);
---blue:#123c69;--frost:light-dark(#123c69,#0a2744);--frost2:light-dark(#1d5288,#123a63);
+--blue:#123c69;--frost:light-dark(#123c69,#0a2744);
 --red:#e63946;--amber:#f29e00;--leaf:#2a9d8f;--ice:#cfe8ff}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -38,7 +38,11 @@ nav button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 ul{list-style:none;margin:0;padding:0}
 .it{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
 .nm{text-align:left;padding:4px 2px;display:block}
-.nm b{font-size:17px;font-weight:700}.nm small{display:block;color:var(--sub);font-size:13px}
+.nm b{font-size:17px;font-weight:700}.nm .n{font-weight:800;color:var(--leaf);margin-left:4px}
+.nm small{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;color:var(--sub);font-size:13px}
+.gauge{display:inline-flex;gap:2px;vertical-align:middle}
+.gauge i{width:9px;height:9px;border-radius:2px;background:var(--line)}
+.gauge i.f{background:var(--leaf)}
 .bd{font-size:14px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--card);white-space:nowrap}
 .s-over .bd,.s-today .bd{background:var(--red);color:#fff}
 .s-soon .bd{background:var(--amber);color:#1b1200}
@@ -49,7 +53,8 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--sub);font-weight:700}
 .freezer h2{color:var(--ice);font-size:22px;margin:12px 0 2px}
 .freezer p{margin:0 0 8px;font-size:13px;opacity:.85}
 .freezer .it{border-color:rgba(255,255,255,.15)}
-.freezer .nm small{color:#b9cfe6}
+.freezer .nm small{color:#b9cfe6}.freezer .nm .n{color:var(--ice)}
+.freezer .gauge i{background:rgba(255,255,255,.2)}.freezer .gauge i.f{background:var(--ice)}
 .freezer .bd{background:rgba(255,255,255,.15);color:#fff}
 .freezer .s-soon .bd{background:var(--amber);color:#1b1200}
 .freezer .s-over .bd{background:var(--red)}
@@ -61,16 +66,14 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--sub);font-weight:700}
 .empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:4px}
 .freezer .empty{color:#b9cfe6}.freezer .empty b{color:#fff}
 .note{font-size:13px;color:var(--sub);margin:12px 0}
-#tips{margin:20px 0}
-#tips button{background:var(--card);font-weight:700;padding:0 16px;width:100%}
-#tipout{white-space:pre-wrap;background:var(--card);border-radius:16px;padding:14px 16px;margin-top:8px;font-size:15px}
-#tipout:empty{display:none}
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-top:1px solid var(--line);padding-top:10px;padding-bottom:max(10px,env(safe-area-inset-bottom,0px))}
 .bar .wrap{display:flex;gap:8px}
 .bar button{flex:1;min-height:56px;font-weight:800;font-size:18px;background:var(--red);color:#fff;border-radius:16px}
-.bar #cam{flex:0 0 auto;padding:0 18px;background:var(--blue);font-size:15px}
+.bar #rec{background:var(--leaf);font-size:16px}
+.bar #cam{flex:0 0 auto;padding:0 14px;background:var(--blue);font-size:15px}
 .sheet{position:fixed;inset:0;z-index:30;background:rgba(5,12,20,.55);display:none;align-items:flex-end;justify-content:center}
 .sheet.on{display:flex}
+#cookS{z-index:32}
 .pane{background:var(--bg);width:100%;max-width:760px;max-height:92%;overflow:auto;border-radius:20px 20px 0 0;padding:16px max(16px,env(safe-area-inset-left,0px)) max(20px,env(safe-area-inset-bottom,0px))}
 .pane h3{margin:0;font-size:22px;flex:1}
 .top{display:flex;align-items:center;gap:8px;margin-bottom:12px}
@@ -78,27 +81,54 @@ h2{font-size:15px;margin:20px 0 4px;color:var(--sub);font-weight:700}
 .seg{display:flex;gap:4px;background:var(--card);padding:4px;border-radius:14px;margin-bottom:12px}
 .seg button{flex:1;font-weight:700;font-size:15px;padding:0 4px}
 .seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+#uKind button[data-k=tossed][aria-pressed=true]{background:var(--red);color:#fff}
 .row{display:flex;gap:8px;margin-bottom:8px}
 .row button{flex:none;background:var(--ink);color:var(--bg);font-weight:700;padding:0 16px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
 .chips button{background:var(--card);padding:0 14px;font-size:16px;border:2px solid transparent;transition:transform .12s}
 .chips button.hit{border-color:var(--leaf);transform:scale(1.06)}
+.chips button[aria-pressed=true]{background:var(--leaf);color:#fff}
 .chips button.days{font-size:14px;min-height:40px}
+.amt{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+.amt button{background:var(--card);font-weight:800;font-size:18px;min-height:56px}
+.amt button.all{background:var(--ink);color:var(--bg);font-size:16px}
 .pane h4{margin:14px 0 6px;font-size:14px;color:var(--sub)}
 .big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
 .big button{font-weight:800;font-size:16px;background:var(--card)}
-.big .p{background:var(--ink);color:var(--bg)}.big .r{background:var(--red);color:#fff}.big .b{background:var(--ice);color:var(--blue)}
+.big .p{background:var(--ink);color:var(--bg)}.big .r{background:var(--red);color:#fff}
+.wide{width:100%;margin-top:8px;font-weight:800;background:var(--ice);color:var(--blue)}
 .qty{display:flex;align-items:center;gap:8px}
 .qty button{background:var(--card);width:44px;font-size:20px;font-weight:800}
-.qty b{min-width:2em;text-align:center;font-size:18px}
+.qty b{min-width:3em;text-align:center;font-size:18px}
 label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
-.scan li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
-.scan input[type=checkbox]{width:24px;height:24px;min-height:0}
-.scan .lc{background:var(--card);padding:0 10px;font-size:14px;font-weight:700}
-#busy{padding:24px 0;color:var(--sub)}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 16px;display:none;align-items:center;gap:10px;max-width:calc(100% - 32px);font-size:15px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+.lst li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.lst input[type=checkbox]{width:24px;height:24px;min-height:0}
+.lst .lc{background:var(--card);padding:0 10px;font-size:14px;font-weight:700}
+.lst .qty b{min-width:4.5em;font-size:15px}
+.status{padding:20px 0;color:var(--sub)}
+.go2{width:100%;min-height:52px;background:var(--leaf);color:#fff;font-weight:800;font-size:17px;margin-top:12px}
+.go2:disabled{opacity:.6}
+.card{background:var(--card);border-radius:18px;padding:16px;margin-top:14px}
+.card h5{font-size:20px;margin:0 0 6px;line-height:1.3}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.tags span{font-size:13px;background:var(--bg);border-radius:8px;padding:2px 8px;font-weight:700}
+.why{margin:0 0 8px;color:var(--sub);font-size:15px}
+.card h6{font-size:13px;color:var(--sub);margin:10px 0 4px}
+.ing{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:15px}
+.ing span:nth-child(even){color:var(--sub);text-align:right}
+.ing .have{font-weight:700}.ing .have::before{content:"冷蔵庫 ";font-size:11px;color:#fff;background:var(--leaf);border-radius:4px;padding:0 4px;margin-right:4px;vertical-align:1px}
+.card ol{margin:0;padding-left:1.4em}.card ol li{margin-bottom:4px}
+.card ol li::marker{color:var(--red);font-weight:700}
+.tip{background:var(--bg);border-radius:12px;padding:8px 12px;font-size:14px;margin-top:8px}
+.cbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cbtns>*{flex:1 1 9em;min-height:44px;border-radius:12px;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center;text-decoration:none;padding:0 10px}
+.cbtns .made{background:var(--red);color:#fff;flex-basis:100%;min-height:52px;font-size:17px}
+.cbtns .line{background:#06c755;color:#fff}
+.cbtns .copy{background:var(--bg);border:2px solid var(--line)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 16px;display:none;align-items:center;gap:4px;max-width:calc(100% - 32px);font-size:15px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
 #toast.on{display:flex}
-#toast button{color:var(--amber);font-weight:800;padding:0 12px;flex:none}
+#toast span{flex:1;margin-right:6px}
+#toast button{color:var(--amber);font-weight:800;padding:0 10px;flex:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -129,17 +159,18 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 <ul id="fzlist"></ul>
 </div></section>
 <div class="wrap">
-<div id="tips" hidden><button id="tipbtn">期限が近いもので何作る？</button><div id="tipout" aria-live="polite"></div></div>
-<p class="note">期限は食材ごとの目安で自動入力しています。袋の日付と違うときは、名前をタップして直せます。</p>
+<p class="note">期限は食材ごとの目安で自動入力しています。袋の日付と違うときや、個数・残りを直すときは名前をタップ。</p>
 </div>
 </main>
 
 <div class="bar"><div class="wrap">
 <button id="add">＋ 入れた</button>
-<button id="cam" hidden>レシート撮影</button>
+<button id="rec" hidden>何作る？</button>
+<button id="cam" hidden>撮影</button>
 </div></div>
 <input type="file" id="file" accept="image/*" hidden>
 
+<!-- 追加 -->
 <div class="sheet" id="addS"><div class="pane">
 <div class="top"><h3>何を入れた？</h3><button class="x" data-close>閉じる</button></div>
 <div class="seg" id="locSeg">
@@ -148,37 +179,66 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 <button data-loc="veg">野菜室</button>
 <button data-loc="freezer">冷凍</button>
 </div>
-<form class="row" id="qf"><input id="q" placeholder="まとめて：鶏もも 牛乳 卵2" autocomplete="off" enterkeyhint="done"><button>追加</button></form>
+<form class="row" id="qf"><input id="q" placeholder="まとめて：鶏もも 牛乳 卵10" autocomplete="off" enterkeyhint="done"><button>追加</button></form>
 <div id="chipArea"></div>
 </div></div>
 
+<!-- 使った量 -->
+<div class="sheet" id="useS"><div class="pane">
+<div class="top"><h3 id="uTitle"></h3><button class="x" data-close>閉じる</button></div>
+<p id="uLeft" style="margin:-6px 0 12px;color:var(--sub)"></p>
+<div class="seg" id="uKind"><button data-k="used" aria-pressed="true">使った</button><button data-k="tossed">捨てた</button></div>
+<h4 id="uHint"></h4>
+<div class="amt" id="uAmt"></div>
+</div></div>
+
+<!-- 編集 -->
 <div class="sheet" id="editS"><div class="pane">
 <div class="top"><h3 id="eTitle"></h3><button class="x" data-close>閉じる</button></div>
-<div class="big" style="margin-top:0">
-<button class="p" id="eUse">使い切った</button>
-<button class="r" id="eToss">捨てた</button>
-</div>
-<button class="b" id="eFz" style="width:100%;margin-top:8px;font-weight:800;background:var(--ice);color:var(--blue)">冷凍庫へ移す</button>
-<h4>直す</h4>
-<label for="eName">名前</label><input id="eName">
-<div class="seg" id="eLoc" style="margin-top:10px">
+<label for="eName" style="margin-top:0">名前</label><input id="eName">
+<div class="seg" id="eMode" style="margin-top:12px"><button data-m="count">個数で管理</button><button data-m="pct">残りの割合で管理</button></div>
+<label id="eQtyL">個数</label>
+<div class="qty"><button id="qm" aria-label="減らす">−</button><b id="qv">1</b><button id="qp" aria-label="増やす">＋</button><button id="qp10" style="width:auto;padding:0 12px;font-size:15px">＋10</button></div>
+<div id="eLeftBox"><label>開けている物の残り</label>
+<div class="seg" id="eLeft"><button data-v="100">100%</button><button data-v="75">75%</button><button data-v="50">50%</button><button data-v="25">25%</button></div></div>
+<div class="seg" id="eLoc" style="margin-top:6px">
 <button data-loc="fridge">冷蔵</button><button data-loc="veg">野菜室</button><button data-loc="freezer">冷凍</button>
 </div>
 <label for="eDate" id="eDateL">期限</label><input type="date" id="eDate">
 <div class="chips" id="eDays" style="margin-top:8px"></div>
-<label>数</label>
-<div class="qty"><button id="qm" aria-label="減らす">−</button><b id="qv">1</b><button id="qp" aria-label="増やす">＋</button></div>
+<button class="wide" id="eFz">冷凍庫へ移す</button>
 <div class="big"><button id="eDel">間違いなので消す</button><button class="p" id="eSave">保存</button></div>
 </div></div>
 
+<!-- 写真から -->
 <div class="sheet" id="scanS"><div class="pane">
 <div class="top"><h3>写真から登録</h3><button class="x" data-close>閉じる</button></div>
-<div id="busy">読み取り中…</div>
-<ul class="scan" id="scanList"></ul>
+<div class="status" id="busy">読み取り中…</div>
+<ul class="lst" id="scanList"></ul>
 <div class="big" id="scanBtns" hidden><button data-close>やめる</button><button class="p" id="scanOk">まとめて入れる</button></div>
 </div></div>
 
-<div id="toast" role="status"><span id="tmsg"></span><button id="tundo">元に戻す</button></div>
+<!-- レシピ -->
+<div class="sheet" id="recS"><div class="pane">
+<div class="top"><h3>何作る？</h3><button class="x" data-close>閉じる</button></div>
+<h4 style="margin-top:0">使う食材（期限が近い物を選んであります）</h4>
+<div class="chips" id="rIng"></div>
+<h4>人数</h4><div class="chips" data-key="people"><button data-v="1人分">1人</button><button data-v="2人分">2人</button><button data-v="3〜4人分">3〜4人</button></div>
+<h4>調理時間</h4><div class="chips" data-key="time"><button data-v="指定なし">こだわらない</button><button data-v="15分以内">15分以内</button><button data-v="30分以内">30分以内</button></div>
+<h4>ジャンル</h4><div class="chips" data-key="genre"><button data-v="おまかせ">おまかせ</button><button data-v="和食">和食</button><button data-v="洋食">洋食</button><button data-v="中華">中華</button><button data-v="幼児食・取り分けしやすい">子ども向け</button></div>
+<button class="go2" id="rGo">レシピを考える</button>
+<div id="rOut" aria-live="polite"></div>
+</div></div>
+
+<!-- 作った -->
+<div class="sheet" id="cookS"><div class="pane">
+<div class="top"><h3 id="cTitle">冷蔵庫から減らす</h3><button class="x" data-close>閉じる</button></div>
+<p style="margin:-6px 0 8px;color:var(--sub);font-size:14px">使った量を確認してください。チェックを外した物は減らしません。</p>
+<ul class="lst" id="cList"></ul>
+<div class="big"><button data-close>やめる</button><button class="p" id="cOk">減らす</button></div>
+</div></div>
+
+<div id="toast" role="status"><span id="tmsg"></span><button id="tfix" hidden>数を直す</button><button id="tundo">元に戻す</button></div>
 
 <script>
 {
@@ -194,7 +254,7 @@ const md=s=>{const d=pd(s);return (d.getMonth()+1)+'/'+d.getDate()};
 const okDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!isNaN(pd(s));
 const LOCS={fridge:'冷蔵',veg:'野菜室',freezer:'冷凍'};
 
-// [キーワード, 分類, 冷蔵の日数, 冷凍の日数(0=冷凍向きでない), 置き場所]
+// [キーワード, 分類, 冷蔵の日数, 冷凍の日数(0=冷凍向きでない), 置き場所, 個数で数える単位, ふつうの個数]
 const DICT=[
 ['ひき肉,挽肉,挽き肉,ミンチ','肉',1,21],
 ['牛乳,ミルク','乳',7,0],
@@ -209,10 +269,12 @@ const DICT=[
 ['チーズ','乳',14,60],
 ['バター','乳',30,180],
 ['生クリーム','乳',5,0],
-['卵,たまご,玉子','卵',14,0],
-['豆腐,厚揚げ,油揚げ','豆',4,30],
-['納豆','豆',7,60],
-['食パン,パン','パン',4,30],
+['卵,たまご,玉子','卵',14,0,'','個',10],
+['豆腐,厚揚げ','豆',4,30],
+['油揚げ','豆',4,30,'','枚',2],
+['納豆','豆',7,60,'','個',3],
+['食パン','パン',4,30,'','枚',6],
+['パン','パン',3,30],
 ['ご飯,ごはん,白米','ご飯',2,30],
 ['作り置き,カレー,煮物,残り物,おかず','料理',3,30],
 ['もやし','野菜',2,0,'veg'],
@@ -220,16 +282,21 @@ const DICT=[
 ['レタス,ベビーリーフ','野菜',5,0,'veg'],
 ['キャベツ,白菜','野菜',10,30,'veg'],
 ['きのこ,しめじ,えのき,舞茸,まいたけ,しいたけ,椎茸,エリンギ','野菜',5,30,'veg'],
-['ねぎ,ネギ','野菜',7,30,'veg'],
+['ねぎ,ネギ','野菜',7,30,'veg','本',1],
 ['ブロッコリー','野菜',4,30,'veg'],
-['トマト','野菜',7,0,'veg'],
-['きゅうり,なす,ピーマン,ズッキーニ','野菜',5,0,'veg'],
-['にんじん,人参,大根,ごぼう,れんこん','野菜',14,30,'veg'],
-['玉ねぎ,たまねぎ,じゃがいも,さつまいも,かぼちゃ','野菜',30,30,'veg'],
-['バナナ','果物',4,30,'veg'],
-['りんご,みかん,いちご,ぶどう,果物','果物',7,30,'veg'],
+['トマト','野菜',7,0,'veg','個',1],
+['きゅうり,なす','野菜',5,0,'veg','本',3],
+['ピーマン','野菜',7,30,'veg','個',5],
+['にんじん,人参','野菜',14,30,'veg','本',3],
+['大根,ごぼう,れんこん','野菜',10,30,'veg'],
+['玉ねぎ,たまねぎ','野菜',30,30,'veg','個',3],
+['じゃがいも,さつまいも','野菜',30,30,'veg','個',4],
+['かぼちゃ','野菜',7,30,'veg'],
+['バナナ','果物',4,30,'veg','本',5],
+['りんご,みかん,キウイ','果物',14,30,'veg','個',3],
+['いちご,ぶどう,果物','果物',4,30,'veg'],
 ['アイス,餃子,うどん','冷凍品',3,90,'freezer']
-].map(([k,cat,fd,zd,loc])=>({k:k.split(','),cat,fd,zd,loc}));
+].map(([k,cat,fd,zd,loc,unit,n])=>({k:k.split(','),cat,fd,zd,loc,unit,n}));
 const guess=name=>{
   const g=DICT.find(e=>e.k.some(k=>name.includes(k)))||{cat:'その他',fd:5,zd:30};
   return {...g,loc:name.includes('冷凍')?'freezer':(g.loc||'fridge')};
@@ -241,18 +308,33 @@ const PRESETS=[
 ['ごはん・おかず',['食パン','ご飯','作り置き','カレー']]
 ];
 
+// ---- 量のあつかい ----
+// mode: 'count'=個数で数える（卵10個）, 'pct'=1パックの残りを25%刻みで（牛乳・ひき肉）
+// qty: 個数・パック数, left: 開けている1つの残り% (pctのみ)
+const norm=it=>{
+  const g=guess(it.name);
+  const mode=it.mode||(g.unit?'count':'pct');
+  return {...it,mode,unit:it.unit||(mode==='count'?(g.unit||'個'):''),qty:Math.max(1,it.qty||1),left:mode==='pct'?(it.left??100):100};
+};
+const remain=it=>it.qty-1+it.left/100;
+const fmtAmt=(it,x)=>it.mode==='count'?x+it.unit:(x>=1&&Number.isInteger(x)?(it.qty>1?x+'パック':'全部'):Math.round(x*100)+'%');
+const qtyText=it=>it.mode==='count'?it.qty+it.unit:(it.qty>1?'×'+it.qty:'');
+const gauge=p=>`<span class="gauge" aria-label="残り${p}%">${[25,50,75,100].map(v=>`<i class="${p>=v?'f':''}"></i>`).join('')}</span>`;
+
 // ---- 保存 ----
-const LS='fridge-items-v1',LSS='fridge-stats-v1',LSH='fridge-history-v1',LSM='fridge-migrated-v1';
+const LS='fridge-items-v1',LSS='fridge-stats-v1',LSH='fridge-history-v1',LSM='fridge-migrated-v1',LSR='fridge-recipes-v1',LSO='fridge-recipe-opts';
 const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let items=lsGet(LS,{}),stats=lsGet(LSS,{}),hist=lsGet(LSH,{});
+let items={},stats=lsGet(LSS,{}),hist=lsGet(LSH,{});
+for(const v of Object.values(lsGet(LS,{})))if(v&&v.id)items[v.id]=norm(v);
 let db=null;
 const mk=()=>today().slice(0,7);
 const setSync=t=>{$('#sync').textContent=t};
 const fail=e=>{console.error(e);toast('保存できませんでした。通信を確認してください')};
-function put(it){items[it.id]=it;render();if(db)db.doc('items/'+it.id).set(it).catch(fail);else lsSet(LS,items)}
+function put(it){it=norm(it);items[it.id]=it;render();if(db)db.doc('items/'+it.id).set(it).catch(fail);else lsSet(LS,items)}
 function del(id){delete items[id];render();if(db)db.doc('items/'+id).delete().catch(fail);else lsSet(LS,items)}
 function bump(kind,n){
+  if(!n)return;
   const k=mk(),cur={used:0,tossed:0,...(stats[k]||{})};cur[kind]=Math.max(0,(cur[kind]||0)+n);stats[k]=cur;render();
   if(db)db.doc('stats/'+k).set(cur).catch(fail);else lsSet(LSS,stats);
 }
@@ -261,9 +343,25 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function make(name,loc,qty,exp){
   const g=guess(name);
   if(!loc||loc==='auto')loc=g.loc;
-  const t=today();
-  const days=loc==='freezer'?(g.zd||30):(g.fd||3);
-  return {id:uid(),name,loc,qty:qty||1,added:t,exp:okDate(exp)?exp:addD(t,days),cat:g.cat};
+  const t=today(),days=loc==='freezer'?(g.zd||30):(g.fd||3);
+  return norm({id:uid(),name,loc,qty:qty||(g.unit?g.n:1),added:t,exp:okDate(exp)?exp:addD(t,days),cat:g.cat});
+}
+
+// 使う・捨てる（x = 何個 / 何パック分。pctは0.25刻み）
+// 戻り値: 元に戻すための関数
+function consume(it,x,kind){
+  const before={...it},R=remain(it),R2=Math.round((R-x)*100)/100;
+  let fin=false;
+  if(R2<=0.001){del(it.id);fin=true}
+  else{
+    const qty=Math.ceil(R2-1e-9);
+    let left=Math.round((R2-(qty-1))*100);
+    if(it.mode==='pct')left=Math.max(25,Math.round(left/25)*25);
+    put({...it,qty,left});
+  }
+  const ds=kind==='tossed'?1:(fin?1:0);
+  bump(kind,ds);
+  return ()=>{put(before);bump(kind,-ds)};
 }
 
 // ---- 状態 ----
@@ -277,15 +375,17 @@ function state(it){
   return {d,st:d<0?'over':d===0?'today':d<=2?'soon':'ok',badge:d<0?(-d)+'日過ぎ':d===0?'今日まで':'あと'+d+'日'};
 }
 const freezable=it=>it.loc!=='freezer'&&guess(it.name).zd>0;
+const urg=it=>{const s=state(it);return it.loc==='freezer'?60-s.age:s.d};
 
 // ---- 表示 ----
 let tab='all';
 function row(it){
-  const s=state(it),q=it.qty>1?' ×'+it.qty:'';
-  const meta=it.loc==='freezer'?md(it.added)+'に冷凍':LOCS[it.loc]+' · '+md(it.exp)+'まで';
+  const s=state(it);
+  const meta=[it.loc==='freezer'?md(it.added)+'に冷凍':LOCS[it.loc]+' · '+md(it.exp)+'まで'];
+  if(it.mode==='pct'&&it.left<100)meta.push(gauge(it.left)+' 残り'+it.left+'%');
   const nudge=it.loc!=='freezer'&&s.d<=1&&freezable(it)?'<button class="fz" data-act="frz">今のうちに冷凍へ</button>':'';
   const bar=it.loc==='freezer'?`<div class="age"><i style="width:${Math.min(100,Math.max(3,s.age/90*100))}%"></i></div>`:'';
-  return `<li class="it s-${s.st}" data-id="${esc(it.id)}"><button class="nm" data-act="edit"><b>${esc(it.name)}${q}</b><small>${esc(meta)}</small></button><span class="bd">${esc(s.badge)}</span><button class="go" data-act="use">使った</button>${nudge}${bar}</li>`;
+  return `<li class="it s-${s.st}" data-id="${esc(it.id)}"><button class="nm" data-act="edit"><b>${esc(it.name)}</b><span class="n">${esc(qtyText(it))}</span><small>${meta.join('')}</small></button><span class="bd">${esc(s.badge)}</span><button class="go" data-act="use">使った</button>${nudge}${bar}</li>`;
 }
 function render(){
   const all=Object.values(items);
@@ -296,7 +396,7 @@ function render(){
   $('#nSoon').textContent=ss.filter(s=>s.d>0&&s.d<=3).length;
   $('#nOld').textContent=fz.filter(i=>state(i).age>=30).length;
   const m=stats[mk()]||{};
-  $('#month').textContent=`今月 使い切り ${m.used||0}品 · 捨てた ${m.tossed||0}品`;
+  $('#month').textContent=`今月 使い切り ${m.used||0}品 · 捨てた ${m.tossed||0}回`;
   for(const b of document.querySelectorAll('#tabs button')){
     const t=b.dataset.tab,n=t==='all'?all.length:all.filter(i=>i.loc===t).length;
     b.textContent=({all:'すべて',fridge:'冷蔵',veg:'野菜室',freezer:'冷凍'})[t]+' '+n;
@@ -311,25 +411,77 @@ function render(){
   $('#fzlist').innerHTML=fz.length?fz.map(row).join(''):'<li class="empty"><b>冷凍庫は空です</b>お肉を冷凍したら、ここに入れておくと化石になりません。</li>';
 }
 
-// ---- トースト・取り消し ----
-let undoFn=null,tt=0;
-function toast(msg,undo){
-  $('#tmsg').textContent=msg;undoFn=undo||null;$('#tundo').hidden=!undo;
-  $('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),5000);
+// ---- トースト ----
+let undoFn=null,fixFn=null,tt=0;
+function toast(msg,undo,fix){
+  $('#tmsg').textContent=msg;undoFn=undo||null;fixFn=fix||null;
+  $('#tundo').hidden=!undo;$('#tfix').hidden=!fix;
+  $('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),6000);
 }
 $('#tundo').onclick=()=>{undoFn&&undoFn();undoFn=null;$('#toast').classList.remove('on')};
+$('#tfix').onclick=()=>{const f=fixFn;$('#toast').classList.remove('on');f&&f()};
 
-// ---- 操作 ----
-function useUp(it,kind){
-  const before={...it};
-  if(it.qty>1)put({...it,qty:it.qty-1});else del(it.id);
-  bump(kind,1);
-  toast(`${it.name}を${kind==='used'?'使った':'捨てた'}`,()=>{put(before);bump(kind,-1)});
+// ---- シート ----
+const open=id=>{$('#toast').classList.remove('on');$(id).classList.add('on')};
+const close=el=>(typeof el==='string'?$(el):el).classList.remove('on');
+for(const s of document.querySelectorAll('.sheet')){
+  s.addEventListener('click',e=>{if(e.target===s||e.target.closest('[data-close]'))close(s)});
 }
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const o=[...document.querySelectorAll('.sheet.on')].pop();o&&close(o)}});
+const segSet=(el,attr,v)=>{for(const b of el.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset[attr]===String(v))};
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;
+  const it=items[b.closest('[data-id]')?.dataset.id];if(!it)return;
+  const a=b.dataset.act;
+  if(a==='use')openUse(it);
+  else if(a==='frz')toFreezer(it);
+  else if(a==='edit')openEdit(it);
+});
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.tab;render();window.scrollTo({top:0})};
+
 function toFreezer(it){
   const before={...it},g=guess(it.name),t=today();
   put({...it,loc:'freezer',added:t,exp:addD(t,g.zd||30)});
   toast(`${it.name}を冷凍庫へ`,()=>put(before));
+}
+
+// ---- 使った量 ----
+let uCur=null,uKind='used';
+function openUse(it){
+  uCur=it;uKind='used';segSet($('#uKind'),'k','used');
+  $('#uTitle').textContent=it.name;
+  $('#uLeft').innerHTML=it.mode==='count'?`残り ${esc(it.qty+it.unit)}`:`残り ${it.qty>1?esc(it.qty)+'パック（開けている物は'+it.left+'%）':it.left+'%'} ${gauge(it.left)}`;
+  drawAmt();open('#useS');
+}
+function drawAmt(){
+  const it=uCur,R=remain(it),opts=[];
+  if(it.mode==='count'){
+    for(let i=1;i<Math.min(it.qty,8);i++)opts.push([i+it.unit,i]);
+    $('#uHint').textContent=uKind==='used'?'いくつ使った？':'いくつ捨てた？';
+  }else{
+    for(const p of [25,50,75])if(p/100<R)opts.push([p+'%',p/100]);
+    if(it.qty>1&&it.left===100)opts.push(['1パック',1]);
+    $('#uHint').textContent=(uKind==='used'?'どれだけ使った？':'どれだけ捨てた？')+'（1パック・1本あたり）';
+  }
+  opts.push(['全部'+(it.mode==='count'?'（'+it.qty+it.unit+'）':it.qty>1?'（'+it.qty+'パック）':''),R,'all']);
+  $('#uAmt').innerHTML=opts.map(([l,x,c])=>`<button data-x="${x}" class="${c||''}">${esc(l)}</button>`).join('');
+}
+$('#uKind').onclick=e=>{const b=e.target.closest('button');if(!b)return;uKind=b.dataset.k;segSet($('#uKind'),'k',uKind);drawAmt()};
+$('#uAmt').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const it=uCur,x=Number(b.dataset.x),u=consume(it,x,uKind);
+  close('#useS');
+  const left=items[it.id];
+  toast(`${it.name}を${fmtAmt(it,x)}${uKind==='used'?'使った':'捨てた'}`+(left?`（残り${left.mode==='count'?left.qty+left.unit:left.qty>1?left.qty+'パック':left.left+'%'}）`:''),u);
+};
+
+// ---- 追加 ----
+let addLoc=lsGet('fridge-loc','auto');
+function chips(){
+  const fav=Object.entries(hist).sort((a,b)=>b[1]-a[1]).map(x=>x[0]).slice(0,10);
+  const groups=(fav.length?[['よく入れる物',fav]]:[]).concat(PRESETS);
+  $('#chipArea').innerHTML=groups.map(([h,ns])=>`<h4>${esc(h)}</h4><div class="chips">${ns.map(n=>{const g=guess(n);return `<button data-n="${esc(n)}">${esc(n)}${g.unit?' '+g.n+g.unit:''}</button>`}).join('')}</div>`).join('');
 }
 function addNames(list,loc){
   const made=list.map(([n,q])=>make(n,loc,q));
@@ -337,45 +489,19 @@ function addNames(list,loc){
   for(const it of made)hist[it.name]=(hist[it.name]||0)+1;
   lsSet(LSH,hist);
   const one=made[0];
-  toast(made.length===1?`${one.name}を${LOCS[one.loc]}に（${state(one).badge}）`:`${made.length}品を入れました`,()=>made.forEach(i=>del(i.id)));
-  return made;
+  if(made.length===1)toast(`${one.name}${qtyText(one)?' '+qtyText(one):''}を${LOCS[one.loc]}に`,()=>del(one.id),()=>items[one.id]&&openEdit(items[one.id]));
+  else toast(`${made.length}品を入れました`,()=>made.forEach(i=>del(i.id)));
 }
-const parseQ=s=>s.split(/[\s、,，・\n]+/).map(w=>w.trim()).filter(Boolean).map(w=>{
-  const m=w.match(/^(.+?)[×xX*]?([0-9０-９]+)(個|本|パック|袋|枚|玉|束)?$/);
-  return m?[m[1],Number(m[2].replace(/[０-９]/g,c=>c.charCodeAt(0)-65248))||1]:[w,1];
+const z2h=s=>s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248));
+const parseQ=s=>z2h(s).split(/[\s、,，・\n]+/).map(w=>w.trim()).filter(Boolean).map(w=>{
+  const m=w.match(/^(.+?)[×xX*]?(\d+)(個|本|パック|袋|枚|玉|束|房|切れ)?$/);
+  return m?[m[1],Number(m[2])||1]:[w,0];
 });
-
-document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-act]');if(!b)return;
-  const it=items[b.closest('[data-id]')?.dataset.id];if(!it)return;
-  const a=b.dataset.act;
-  if(a==='use')useUp(it,'used');
-  else if(a==='frz')toFreezer(it);
-  else if(a==='edit')openEdit(it);
-});
-$('#tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.tab;render();window.scrollTo({top:0})};
-
-// ---- シート ----
-const open=id=>{$(id).classList.add('on')};
-const close=el=>el.classList.remove('on');
-for(const s of document.querySelectorAll('.sheet')){
-  s.addEventListener('click',e=>{if(e.target===s||e.target.closest('[data-close]'))close(s)});
-}
-document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.sheet.on').forEach(close)});
-
-// 追加
-let addLoc=lsGet('fridge-loc','auto');
-function segSet(el,v){for(const b of el.querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.loc===v)}
-function chips(){
-  const fav=Object.entries(hist).sort((a,b)=>b[1]-a[1]).map(x=>x[0]).slice(0,10);
-  const groups=(fav.length?[['よく入れる物',fav]]:[]).concat(PRESETS);
-  $('#chipArea').innerHTML=groups.map(([h,ns])=>`<h4>${esc(h)}</h4><div class="chips">${ns.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>`).join('');
-}
-$('#add').onclick=()=>{segSet($('#locSeg'),addLoc);chips();open('#addS')};
-$('#locSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;addLoc=b.dataset.loc;lsSet('fridge-loc',addLoc);segSet($('#locSeg'),addLoc)};
+$('#add').onclick=()=>{segSet($('#locSeg'),'loc',addLoc);chips();open('#addS')};
+$('#locSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;addLoc=b.dataset.loc;lsSet('fridge-loc',addLoc);segSet($('#locSeg'),'loc',addLoc)};
 $('#chipArea').onclick=e=>{
   const b=e.target.closest('button[data-n]');if(!b)return;
-  addNames([[b.dataset.n,1]],addLoc);
+  addNames([[b.dataset.n,0]],addLoc);
   b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),400);
 };
 $('#qf').onsubmit=e=>{
@@ -383,44 +509,52 @@ $('#qf').onsubmit=e=>{
   addNames(parseQ(v),addLoc);$('#q').value='';
 };
 
-// 編集
-let cur=null,eQty=1,eLocV='fridge';
+// ---- 編集 ----
+let cur=null,eQty=1,eLocV='fridge',eMode='pct',eLeftV=100;
 function dayChips(){
-  const base=today(),opts=eLocV==='freezer'?[['今日冷凍',0],['1週間前',-7],['1ヶ月前',-30],['2ヶ月前',-60]]:[['今日',0],['明日',1],['3日後',3],['1週間',7],['2週間',14],['1ヶ月',30]];
+  const opts=eLocV==='freezer'?[['今日冷凍',0],['1週間前',-7],['1ヶ月前',-30],['2ヶ月前',-60]]:[['今日',0],['明日',1],['3日後',3],['1週間',7],['2週間',14],['1ヶ月',30]];
   $('#eDays').innerHTML=opts.map(([l,n])=>`<button class="days" data-d="${n}">${l}</button>`).join('');
   $('#eDateL').textContent=eLocV==='freezer'?'冷凍した日':'期限';
 }
+function eDraw(){
+  segSet($('#eMode'),'m',eMode);segSet($('#eLeft'),'v',eLeftV);
+  $('#eLeftBox').hidden=eMode!=='pct';
+  $('#eQtyL').textContent=eMode==='count'?'個数':'パック・本の数';
+  $('#qv').textContent=eQty+(eMode==='count'?(cur.unit||guess(cur.name).unit||'個'):'');
+  $('#qp10').hidden=eMode!=='count';
+}
 function openEdit(it){
-  cur=it;eQty=it.qty||1;eLocV=it.loc;
+  cur=it;eQty=it.qty;eLocV=it.loc;eMode=it.mode;eLeftV=it.left;
   $('#eTitle').textContent=it.name;$('#eName').value=it.name;
   $('#eDate').value=it.loc==='freezer'?it.added:it.exp;
-  $('#qv').textContent=eQty;segSet($('#eLoc'),eLocV);dayChips();
-  $('#eFz').hidden=!(it.loc!=='freezer');
+  segSet($('#eLoc'),'loc',eLocV);dayChips();eDraw();
+  $('#eFz').hidden=it.loc==='freezer';
   open('#editS');
 }
+$('#eMode').onclick=e=>{const b=e.target.closest('button');if(!b)return;eMode=b.dataset.m;if(eMode==='count')eLeftV=100;eDraw()};
+$('#eLeft').onclick=e=>{const b=e.target.closest('button');if(!b)return;eLeftV=Number(b.dataset.v);eDraw()};
 $('#eDays').onclick=e=>{const b=e.target.closest('button');if(b)$('#eDate').value=addD(today(),Number(b.dataset.d))};
 $('#eLoc').onclick=e=>{
   const b=e.target.closest('button');if(!b||b.dataset.loc===eLocV)return;
-  const was=eLocV;eLocV=b.dataset.loc;segSet($('#eLoc'),eLocV);
+  const was=eLocV;eLocV=b.dataset.loc;segSet($('#eLoc'),'loc',eLocV);
   const g=guess($('#eName').value);
   if(eLocV==='freezer')$('#eDate').value=today();
   else if(was==='freezer')$('#eDate').value=addD(today(),Math.min(2,g.fd||2));
   dayChips();
 };
-$('#qm').onclick=()=>{eQty=Math.max(1,eQty-1);$('#qv').textContent=eQty};
-$('#qp').onclick=()=>{eQty++;$('#qv').textContent=eQty};
+$('#qm').onclick=()=>{eQty=Math.max(1,eQty-1);eDraw()};
+$('#qp').onclick=()=>{eQty++;eDraw()};
+$('#qp10').onclick=()=>{eQty+=10;eDraw()};
 $('#eSave').onclick=()=>{
   const name=$('#eName').value.trim()||cur.name,dv=okDate($('#eDate').value)?$('#eDate').value:today();
-  const it={...cur,name,qty:eQty,loc:eLocV};
+  const it={...cur,name,qty:eQty,loc:eLocV,mode:eMode,left:eMode==='pct'?eLeftV:100,unit:eMode==='count'?(cur.mode==='count'&&cur.unit?cur.unit:(guess(name).unit||'個')):''};
   if(eLocV==='freezer'){it.added=dv;it.exp=addD(dv,guess(name).zd||30)}else it.exp=dv;
-  put(it);close($('#editS'));
+  put(it);close('#editS');
 };
-$('#eUse').onclick=()=>{useUp(cur,'used');close($('#editS'))};
-$('#eToss').onclick=()=>{useUp(cur,'tossed');close($('#editS'))};
-$('#eFz').onclick=()=>{toFreezer(cur);close($('#editS'))};
-$('#eDel').onclick=()=>{const b={...cur};del(cur.id);close($('#editS'));toast(`${b.name}を消しました`,()=>put(b))};
+$('#eFz').onclick=()=>{toFreezer(cur);close('#editS')};
+$('#eDel').onclick=()=>{const b={...cur};del(cur.id);close('#editS');toast(`${b.name}を消しました`,()=>put(b))};
 
-// ---- 写真から登録・献立（Claude） ----
+// ---- Claude: 写真から登録 ----
 let sample=null,scan=[];
 async function shrink(file){
   const img=await createImageBitmap(file);const k=Math.min(1,1600/Math.max(img.width,img.height));
@@ -434,11 +568,11 @@ $('#file').onchange=async e=>{
   scan=[];$('#scanList').innerHTML='';$('#scanBtns').hidden=true;$('#busy').hidden=false;$('#busy').textContent='読み取り中…（10秒ほど）';open('#scanS');
   try{
     const blob=await shrink(f);
-    const prompt=`この画像（レシート、買い物袋の中身、または冷蔵庫の中の写真）から、冷蔵・野菜室・冷凍で保存する食品だけを抜き出してください。常温の調味料・お菓子・飲料・日用品は除外。名前は家庭で呼ぶ短い一般名に（例：「国産若鶏もも肉 300g」→「鶏もも」）。同じ物が複数なら qty に個数。期限の日付が写っていれば exp に YYYY-MM-DD で（今日は${today()}）、なければ exp は省略。loc は fridge / veg / freezer のどれか。JSON の配列だけで答えてください: [{"name":"鶏もも","loc":"fridge","qty":1}]`;
+    const prompt=`この画像（レシート、買い物袋の中身、または冷蔵庫の中の写真）から、冷蔵・野菜室・冷凍で保存する食品だけを抜き出してください。常温の調味料・お菓子・飲料・日用品は除外。名前は家庭で呼ぶ短い一般名に（例：「国産若鶏もも肉 300g」→「鶏もも」）。qty は個数で、卵なら入り数（10個入りなら10）、それ以外はパック・本・袋の数。期限の日付が写っていれば exp に YYYY-MM-DD で（今日は${today()}）、なければ exp は省略。loc は fridge / veg / freezer のどれか。JSON の配列だけで答えてください: [{"name":"鶏もも","loc":"fridge","qty":1}]`;
     const v=await sample.json(prompt,{images:[blob]});
     const arr=Array.isArray(v)?v:(v&&Array.isArray(v.items)?v.items:[]);
     scan=arr.filter(x=>x&&typeof x.name==='string'&&x.name.trim()).slice(0,40).map(x=>({
-      on:true,name:x.name.trim().slice(0,30),loc:LOCS[x.loc]?x.loc:guess(x.name).loc,qty:Math.max(1,Math.min(20,parseInt(x.qty)||1)),exp:okDate(x.exp)?x.exp:''}));
+      on:true,name:x.name.trim().slice(0,30),loc:LOCS[x.loc]?x.loc:guess(x.name).loc,qty:Math.max(1,Math.min(99,parseInt(x.qty)||1)),exp:okDate(x.exp)?x.exp:''}));
     if(!scan.length){$('#busy').textContent='食品が見つかりませんでした。明るい所で、レシート全体が写るように撮ってみてください。';return}
     $('#busy').hidden=true;drawScan();$('#scanBtns').hidden=false;
   }catch(err){
@@ -447,7 +581,7 @@ $('#file').onchange=async e=>{
   }
 };
 function drawScan(){
-  $('#scanList').innerHTML=scan.map((s,i)=>`<li data-i="${i}"><input type="checkbox" id="sc${i}" ${s.on?'checked':''} aria-label="入れる"><label for="sc${i}" style="margin:0;color:var(--ink);font-size:16px">${esc(s.name)}${s.qty>1?' ×'+s.qty:''}</label><button class="lc">${LOCS[s.loc]}</button></li>`).join('');
+  $('#scanList').innerHTML=scan.map((s,i)=>{const u=guess(s.name).unit;return `<li data-i="${i}"><input type="checkbox" id="sc${i}" ${s.on?'checked':''} aria-label="入れる"><label for="sc${i}" style="margin:0;color:var(--ink);font-size:16px">${esc(s.name)} <b style="color:var(--leaf)">${u?s.qty+u:s.qty>1?'×'+s.qty:''}</b></label><button class="lc">${LOCS[s.loc]}</button></li>`}).join('');
 }
 $('#scanList').onclick=e=>{
   const li=e.target.closest('li');if(!li)return;const s=scan[li.dataset.i];
@@ -456,34 +590,138 @@ $('#scanList').onclick=e=>{
 };
 $('#scanOk').onclick=()=>{
   const made=scan.filter(s=>s.on).map(s=>make(s.name,s.loc,s.qty,s.loc==='freezer'?'':s.exp));
-  made.forEach(put);close($('#scanS'));
+  made.forEach(put);close('#scanS');
   toast(`${made.length}品を入れました`,()=>made.forEach(i=>del(i.id)));
 };
-let tipAbort=null;
-$('#tipbtn').onclick=async()=>{
-  const list=Object.values(items).map(i=>({i,s:state(i)}))
-    .sort((a,b)=>(a.i.loc==='freezer'?999-a.s.age:a.s.d)-(b.i.loc==='freezer'?999-b.s.age:b.s.d)).slice(0,10)
-    .map(({i,s})=>`${i.name}（${i.loc==='freezer'?'冷凍'+s.age+'日目':s.badge}）`);
-  const out=$('#tipout');
-  if(!list.length){out.textContent='まだ食材が入っていません。';return}
-  tipAbort?.abort();tipAbort=new AbortController();
-  out.textContent='考え中…';
+
+// ---- Claude: 何作る？（旧「冷蔵庫レシピ」を統合） ----
+let rSel=new Set(),rCtl=null,saved=lsGet(LSR,null);
+const rOpts={people:'2人分',time:'指定なし',genre:'おまかせ',...lsGet(LSO,{})};
+const sortedForRecipe=()=>Object.values(items).sort((a,b)=>urg(a)-urg(b));
+function drawRIng(){
+  const list=sortedForRecipe();
+  $('#rIng').innerHTML=list.length?list.map(it=>`<button data-id="${esc(it.id)}" aria-pressed="${rSel.has(it.id)}">${esc(it.name)}</button>`).join(''):'<p class="note">冷蔵庫が空です。先に食材を入れてください。</p>';
+}
+function drawROpts(){for(const g of document.querySelectorAll('#recS .chips[data-key]'))segSet(g,'v',rOpts[g.dataset.key])}
+$('#rec').onclick=()=>{
+  const ids=new Set(Object.keys(items));
+  rSel=new Set([...rSel].filter(id=>ids.has(id)));
+  if(!rSel.size)sortedForRecipe().slice(0,5).forEach(it=>rSel.add(it.id));
+  drawRIng();drawROpts();
+  if(saved&&!$('#rOut').innerHTML)drawRecipes();
+  open('#recS');
+};
+$('#rIng').onclick=e=>{const b=e.target.closest('button[data-id]');if(!b)return;rSel.has(b.dataset.id)?rSel.delete(b.dataset.id):rSel.add(b.dataset.id);b.setAttribute('aria-pressed',rSel.has(b.dataset.id))};
+for(const g of document.querySelectorAll('#recS .chips[data-key]'))g.onclick=e=>{const b=e.target.closest('button');if(!b)return;rOpts[g.dataset.key]=b.dataset.v;lsSet(LSO,rOpts);drawROpts()};
+
+const amtLine=it=>{const s=state(it);return (it.mode==='count'?'残り'+it.qty+it.unit:(it.qty>1?it.qty+'パック':'残り'+it.left+'%'))+'・'+(it.loc==='freezer'?'冷凍'+s.age+'日目':s.badge)};
+const errCopy={not_granted:'Claudeの利用が許可されていません。',rate_limited:'少し混み合っています。しばらく待ってからもう一度押してください。',session_expired:'ログインが切れています。Claudeに再ログインしてください。',refused:'この材料ではレシピを作れませんでした。材料を変えてみてください。'};
+$('#rGo').onclick=async()=>{
+  const sel=sortedForRecipe().filter(it=>rSel.has(it.id));
+  const out=$('#rOut');
+  if(!sel.length){out.innerHTML='<p class="note">使う食材を1つ以上選んでください。</p>';return}
+  if(!sample){out.innerHTML='<p class="note">ここではClaudeを呼び出せません。claude.aiにログインした状態で開いてください。</p>';return}
+  rCtl?.abort();rCtl=new AbortController();
+  const go=$('#rGo');go.disabled=true;go.textContent='考え中…';
+  out.innerHTML='<div class="status">レシピを考えています（10〜40秒ほど）</div>';
+  const list=sel.map((it,i)=>`[${i+1}] ${it.name}（${amtLine(it)}／${it.mode==='count'?'単位:'+it.unit:'単位:1パック・1本'}）`).join('\n');
+  const prompt=`あなたは家庭料理に詳しい料理研究家です。冷蔵庫にある食材を無駄なく使い切るためのレシピを3つ提案してください。
+
+冷蔵庫の食材（期限が近い・冷凍が古い順。番号は参照用）:
+${list}
+
+人数: ${rOpts.people}
+調理時間: ${rOpts.time}
+ジャンル: ${rOpts.genre}
+
+条件:
+- 上のほうの食材（期限が近い物）を優先し、できるだけ多く主役として使うこと
+- 追加の材料は一般的な調味料や常備品を中心に最小限にすること
+- 3つは調理法や味付けが互いに違うものにすること
+- 分量は指定の人数分。冷蔵庫にある量を超えないこと
+
+次の形のJSON配列だけを返してください（説明文は不要）:
+[{"name":"料理名","time":"約15分","genre":"和食","difficulty":"かんたん","why":"おすすめの理由を1文","ingredients":[{"name":"鶏もも肉","amount":"250g","ref":1,"use":1},{"name":"しょうゆ","amount":"大さじ1"}],"steps":["手順1","手順2"],"tip":"おいしく作るコツを1文"}]
+冷蔵庫の食材を使う材料には ref に上の番号、use にその食材の単位でいくつ使うかを入れる（単位が「個」「本」「枚」なら整数、「1パック・1本」なら 0.25 / 0.5 / 0.75 / 1 などパックに対する割合）。調味料など冷蔵庫リスト外の材料は ref と use を省く。stepsは4〜7個。`;
   try{
-    await sample(`家の冷蔵庫・冷凍庫に次の食材があります（期限が近い・冷凍が古い順）：${list.join('、')}。\n上のほうの食材を優先して使う、家庭で30分以内に作れる料理を3つ提案してください。各料理は「■料理名」の行と、使う食材と作り方の要点を1〜2文。前置きや締めの言葉は不要。マークダウン記号は■以外使わない。`,
-      {modelTier:'quick',signal:tipAbort.signal,onText:({text})=>{out.textContent=text}});
-  }catch(err){if(err?.name!=='AbortError')out.textContent=err?.code==='rate_limited'?'混み合っています。少し待ってからどうぞ。':'うまく取得できませんでした。'}
+    const v=await sample.json(prompt,{signal:rCtl.signal});
+    if(!Array.isArray(v)||!v.length)throw{code:'invalid_json'};
+    const refs=sel.map(it=>it.id);
+    saved={at:Date.now(),list:v.slice(0,3).map(r=>({...r,ingredients:(r.ingredients||[]).map(g=>{
+      const id=Number.isInteger(g.ref)?refs[g.ref-1]:null;return {name:String(g.name||''),amount:String(g.amount||''),id:id||null,use:Number(g.use)||0}})}))};
+    lsSet(LSR,saved);drawRecipes();
+  }catch(err){
+    if(err?.name==='AbortError'||err?.code==='cancelled')return;
+    out.innerHTML=`<p class="note">${esc(errCopy[err?.code]||'うまくいきませんでした。もう一度押してください。')}</p>`;
+  }finally{go.disabled=false;go.textContent='レシピを考える'}
+};
+function toText(r){
+  return [`【今日のごはん】${r.name}`,[r.time,r.genre].filter(Boolean).join('・'),'','■ 材料',...(r.ingredients||[]).map(i=>`・${i.name}　${i.amount||''}`),'','■ 作り方',...(r.steps||[]).map((s,k)=>`${k+1}. ${s}`),...(r.tip?['',`★コツ：${r.tip}`]:[])].join('\n');
+}
+function drawRecipes(){
+  if(!saved)return;
+  $('#rOut').innerHTML=saved.list.map((r,i)=>`<article class="card">
+<h5>${esc(r.name)}</h5>
+<div class="tags">${[r.time,r.genre,r.difficulty].filter(Boolean).map(t=>`<span>${esc(t)}</span>`).join('')}</div>
+${r.why?`<p class="why">${esc(r.why)}</p>`:''}
+<h6>材料</h6><div class="ing">${(r.ingredients||[]).map(g=>`<span class="${g.id?'have':''}">${esc(g.name)}</span><span>${esc(g.amount)}</span>`).join('')}</div>
+<h6>作り方</h6><ol>${(r.steps||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol>
+${r.tip?`<div class="tip"><b>コツ</b>　${esc(r.tip)}</div>`:''}
+<div class="cbtns"><button class="made" data-r="${i}">作った！冷蔵庫から減らす</button>
+<a class="line" href="https://line.me/R/msg/text/?${encodeURIComponent(toText(r))}" target="_blank" rel="noopener">LINEで送る</a>
+<button class="copy" data-c="${i}">文章をコピー</button></div></article>`).join('');
+}
+$('#rOut').onclick=async e=>{
+  const m=e.target.closest('.made'),c=e.target.closest('.copy');
+  if(m)openCook(saved.list[m.dataset.r]);
+  if(c){
+    try{await navigator.clipboard.writeText(toText(saved.list[c.dataset.c]));c.textContent='コピーしました'}
+    catch{c.textContent='コピーできませんでした'}
+    setTimeout(()=>{c.textContent='文章をコピー'},2500);
+  }
+};
+
+// 作った → 減らす
+let cook=[];
+function openCook(r){
+  const by={};
+  for(const g of r.ingredients||[]){
+    const it=g.id&&items[g.id];if(!it)continue;
+    const step=it.mode==='count'?1:.25,R=remain(it);
+    let x=g.use>0?g.use:step;x=Math.min(R,Math.max(step,Math.round(x/step)*step));
+    by[it.id]=by[it.id]?{...by[it.id],x:Math.min(R,by[it.id].x+x)}:{id:it.id,x,on:true};
+  }
+  cook=Object.values(by);
+  $('#cTitle').textContent=r.name;
+  if(!cook.length){toast('冷蔵庫の食材と結びついていません。各食材の「使った」から減らしてください');return}
+  drawCook();open('#cookS');
+}
+function drawCook(){
+  $('#cList').innerHTML=cook.map((c,i)=>{const it=items[c.id];if(!it)return '';return `<li data-i="${i}"><input type="checkbox" ${c.on?'checked':''} aria-label="減らす"><span>${esc(it.name)}<small style="display:block;color:var(--sub);font-size:13px">${esc(amtLine(it))}</small></span><span class="qty"><button data-d="-1" aria-label="減らす">−</button><b>${esc(fmtAmt(it,c.x))}</b><button data-d="1" aria-label="増やす">＋</button></span></li>`}).join('');
+}
+$('#cList').onclick=e=>{
+  const li=e.target.closest('li');if(!li)return;const c=cook[li.dataset.i],it=items[c.id];if(!it)return;
+  if(e.target.matches('input'))c.on=e.target.checked;
+  const b=e.target.closest('button[data-d]');
+  if(b){const step=it.mode==='count'?1:.25;c.x=Math.min(remain(it),Math.max(step,c.x+step*Number(b.dataset.d)));drawCook()}
+};
+$('#cOk').onclick=()=>{
+  const undos=[];let n=0;
+  for(const c of cook){const it=items[c.id];if(c.on&&it){undos.push(consume(it,c.x,'used'));n++}}
+  close('#cookS');close('#recS');
+  toast(`${n}品の食材を減らしました`,()=>undos.reverse().forEach(u=>u()));
 };
 
 // ---- 起動 ----
 render();
 setSync('この端末に保存中');
-setInterval(render,6e4*30);
+setInterval(render,18e5);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
 
 (async()=>{
   const c=window.claude;if(!c||!c.use)return;
   c.use('sample').then(async s=>{
-    if(!s)return;sample=s;$('#tips').hidden=false;
+    if(!s)return;sample=s;$('#rec').hidden=false;
     try{const l=await s.limits();if(l&&l.images)$('#cam').hidden=false}catch{}
   }).catch(()=>{});
   let d=null;try{d=await c.use('db')}catch{}
@@ -494,7 +732,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()})
   d.collection('items').onSnapshot(snap=>{
     if(first&&snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)return;
     clearTimeout(timer);
-    const next={};for(const x of snap.docs){const v=x.data();if(v&&v.id&&v.name)next[v.id]={...v}}
+    const next={};for(const x of snap.docs){const v=x.data();if(v&&v.id&&v.name)next[v.id]=norm(v)}
     if(first){
       first=false;db=d;
       const local=Object.values(items);

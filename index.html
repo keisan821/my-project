@@ -24,6 +24,8 @@ input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:2
 .wrap{max-width:760px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 header{background:var(--blue);color:#fff;padding-top:max(20px,env(safe-area-inset-top,0px));padding-bottom:20px}
 header h1{font-size:clamp(30px,6vw,42px);line-height:1.05;margin:0 0 4px;font-weight:800}
+claude-share{--claude-color:#fff;--claude-background:rgba(255,255,255,.18);--claude-radius:12px;flex:none}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #sync{font-size:13px;opacity:.8;margin:0}
 .sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
 .sum div{background:rgba(255,255,255,.1);border-radius:16px;padding:10px 12px}
@@ -134,7 +136,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
 </head>
 <body>
 <header><div class="wrap">
-<h1>冷蔵庫の中身</h1>
+<div class="hd"><h1>冷蔵庫の中身</h1><claude-share></claude-share></div>
 <p id="sync">読み込み中…</p>
 <div class="sum">
 <div class="hot"><b id="nOver">0</b><span>期限切れ・今日まで</span></div>
@@ -327,7 +329,7 @@ const lsGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{retu
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 let items={},stats=lsGet(LSS,{}),hist=lsGet(LSH,{});
 for(const v of Object.values(lsGet(LS,{})))if(v&&v.id)items[v.id]=norm(v);
-let db=null;
+let db=null,readOnly=false;
 const mk=()=>today().slice(0,7);
 const setSync=t=>{$('#sync').textContent=t};
 const fail=e=>{console.error(e);toast('保存できませんでした。通信を確認してください')};
@@ -741,8 +743,9 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()})
       }
       lsSet(LSM,true);
     }
-    items=next;setSync('スマホとPCで同期しています');render();
+    items=next;if(!readOnly)setSync('家族・スマホ・PCで同期しています');render();
   },err=>{console.error(err);clearTimeout(timer);setSync('同期できませんでした。再読み込みしてください')});
+  try{const u=await c.use('user');if(u&&(await u.can('data.write'))===false){readOnly=true;setSync('見るだけの権限で開いています。入力するには共有した人に編集できる権限をもらってください');$('#add').disabled=true}}catch{}
   d.doc('stats/'+mk()).onSnapshot(s=>{if(s.exists){stats[mk()]={...s.data()};render()}},()=>{});
 })();
 }
